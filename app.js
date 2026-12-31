@@ -9,8 +9,8 @@
       필기가 없는 페이지는 앱을 열 때 upgrade()가 새 속지로 바꾸고, 필기가 있는 페이지는 쓰던 속지 그대로 둔다.
    5. 새 노트 속지는 PAPERS에 한 항목만 추가하면 '페이지 추가'에 자동으로 나온다. 기존 이름표(line, grid …)는 지우지 않는다.
    6. 나중에 서버 동기화를 붙일 때는 페이지의 id와 updated(마지막 수정 시각)를 기준으로 합친다. 삭제 기록은 아직 없으므로 그때 추가한다. */
-const VERSION = '5';
-const CHANGES = '모든 속지가 두 쪽 펼침이 됐고, 인쇄, 다른 기기로 보내기, 전체 선택, 바로 이동이 생겼습니다.';
+const VERSION = '6';
+const CHANGES = '쪽 번호가 생겼고, 연간부터 노트까지 이어서 넘길 수 있습니다. 도구 막대는 손잡이를 끌어 옮기고, 펜촉을 잠깐 대고 있으면 도구가 펼쳐집니다.';
 const LAYOUT = 3; // 1: 첫 버전, 2: 종이 다이어리 형식, 3: 노트와 일간도 두 쪽 펼침
 const $ = s => document.querySelector(s);
 let W = 1000; const H = 1414; // W는 펼침면(연간, 월간, 주간)에서 2000
@@ -126,7 +126,7 @@ function tx(mode,fn){
 }
 const getInk = async id => (await tx('readonly',(p,i)=>i.get(id)))?.items || [];
 const chan = 'BroadcastChannel' in window ? new BroadcastChannel('my-paper-diary') : null;
-const tell = () => chan && chan.postMessage(1);
+const tell = () => { nos=null; if(chan) chan.postMessage(1); };
 const pref = {
   get(k,d){ try{ const v = localStorage.getItem('mpd.'+k); return v===null?d:JSON.parse(v); }catch{ return d; } },
   set(k,v){ try{ localStorage.setItem('mpd.'+k,JSON.stringify(v)); }catch{} }
@@ -352,7 +352,18 @@ function drawItem(c,it){
   else if(it.t==='mark'){ c.save(); c.globalCompositeOperation='multiply'; c.strokeStyle=it.c; c.lineWidth=it.w; c.lineCap='round'; c.lineJoin='round'; c.stroke(m.path); c.restore(); }
   else { c.font=`400 ${it.w}px ${FONT}`; c.fillStyle=it.c; c.textAlign='left'; c.textBaseline='middle'; m.lines.forEach((l,i)=>c.fillText(l,it.x,it.y+(i+.5)*it.w*1.35)); }
 }
-function drawPage(c,p,its,s){ c.setTransform(s,0,0,s,0,0); bold=s<.35?2.6:1; drawTemplate(c,p); bold=1; its.forEach(i=>drawItem(c,i)); }
+// 쪽 번호: 연간, 월간, 주간, 일간, 노트 순서로 책 전체를 이어서 센다. 페이지를 추가하거나 지우면 다시 매긴다
+let nos=null, nosN=-1;
+function pageNo(p){
+  if(!nos||nosN!==pages.length){ nos=new Map(); nosN=pages.length; let n=1; for(const q of inGroup('all')){ nos.set(q.id,n); n+=spread(q)?2:1; } }
+  return nos.get(p.id);
+}
+function drawNo(c,p){
+  const n=pageNo(p); if(!n) return; c.font=`500 18px ${LATIN}`; c.fillStyle='#6b757b'; c.textBaseline='alphabetic';
+  if(spread(p)){ c.textAlign='left'; c.fillText(n,60,1398); c.textAlign='right'; c.fillText(n+1,1940,1398); }
+  else { c.textAlign=n%2?'left':'right'; c.fillText(n,n%2?44:956,1400); }
+}
+function drawPage(c,p,its,s){ c.setTransform(s,0,0,s,0,0); bold=s<.35?2.6:1; drawTemplate(c,p); drawNo(c,p); bold=1; its.forEach(i=>drawItem(c,i)); }
 
 /* ---------- 화면 ---------- */
 const stage=$('#stage'), base=$('#base'), live=$('#live'), bc=base.getContext('2d'), lc=live.getContext('2d');
@@ -369,7 +380,7 @@ function render(){
   xf(bc); bc.save();
   bc.fillStyle='#aebbc2'; bc.fillRect(-1/view.s,-1/view.s,W+2/view.s,H+2/view.s);
   bc.beginPath(); bc.rect(0,0,W,H); bc.clip();
-  hits=[]; drawTemplate(bc,cur,hits);
+  hits=[]; drawTemplate(bc,cur,hits); drawNo(bc,cur);
   const x0=-view.x/view.s,y0=-view.y/view.s,x1=x0+SW/view.s,y1=y0+SH/view.s;
   for(const it of items){ if(it===editing) continue; const b=info(it).b; if(b[2]<x0||b[0]>x1||b[3]<y0||b[1]>y1) continue; drawItem(bc,it); }
   bc.restore();
@@ -430,7 +441,7 @@ async function openPage(id,end){
 }
 function showPage(p,its,end){
   cancelGesture(); cur=p; W=p?widthOf(p):1000; items=its; undoS=[]; redoS=[]; pref.set('last',p&&p.id);
-  const list=p?inGroup(p.type):[], i=p?list.indexOf(p):-1;
+  const list=p?inGroup('all'):[], i=list.indexOf(p); // 종류가 달라도 한 권처럼 이어서 넘긴다
   $('#title').textContent=p?titleOf(p):'다이어리'; hasP=i>0; hasN=i>=0&&i<list.length-1;
   $('#empty').hidden=!!p; stage.dataset.tool=T.tool;
   syncUndo(); drawTabs(); fitView(end); paint(); clearLive();
@@ -442,7 +453,7 @@ function showPage(p,its,end){
 const near=new Map(), flipC=$('#flip'), fc=flipC.getContext('2d');
 let fl=null, glideR=0;
 const flipOn=()=>pref.get('flip',true)&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
-function neighbor(n){ const l=inGroup(cur.type); return l[l.indexOf(cur)+n]; }
+function neighbor(n){ const l=inGroup('all'); return l[l.indexOf(cur)+n]; }
 function beginFlip(n,v0){
   const p=neighbor(n), its=p&&near.get(p.id); if(!its||widthOf(p)!==W||!flipOn()) return false;
   endTyping(); flush(); cancelAnimationFrame(glideR);
@@ -530,13 +541,14 @@ let act=null, lastPen=0; const fingers=new Map();
 const rect=()=>stage.getBoundingClientRect();
 const toPage=(e,r)=>[(e.clientX-r.left-view.x)/view.s,(e.clientY-r.top-view.y)/view.s];
 const rd=v=>Math.round(v*10)/10;
-function cancelGesture(){ if(act&&act.kind==='erase'&&act.changed){ items=act.before; paint(); } act=null; fingers.clear(); clearLive(); }
+function cancelGesture(){ stopHold(); ring.hidden=true; if(act&&act.kind==='erase'&&act.changed){ items=act.before; paint(); } act=null; fingers.clear(); clearLive(); }
 
 function startPan(){ const f=[...fingers.values()], r=rect(); act={kind:'pan',v:{...view},f0:f.map(a=>({x:a.x-r.left,y:a.y-r.top})),n:f.length,max:Math.max(f.length,act&&act.max||0),t:act&&act.t||Date.now(),moved:act&&act.moved||0,edge:W*view.s<=SW+2?3:view.s<=halfFit()*1.03?(view.x>=11?1:0)|(view.x<=SW-W*view.s-11?2:0):0}; }
 
 stage.addEventListener('pointerdown',e=>{
   if(!cur||e.target.closest('#empty')||e.target.id==='typing') return;
-  cancelAnimationFrame(glideR);
+  cancelAnimationFrame(glideR); stopHold(); if(!ring.hidden&&!(act&&act.kind==='ring')){ ring.hidden=true; if(e.pointerType!=='touch'){ e.preventDefault(); return; } }
+  if(e.pointerType==='mouse'&&e.button===2){ e.preventDefault(); openRing(e.clientX,e.clientY); return; }
   if(fl){ if(fl.drag){ if(e.pointerType==='touch'&&Date.now()-lastPen<500) return; dropFlip(); if(act) act.flip=false; } else endFlip(); }
   if(!$('#panel').hidden) closePanel(); hideMenu();
   if(!$('#typing').hidden){ e.preventDefault(); endTyping(); return; }
@@ -554,7 +566,7 @@ stage.addEventListener('pointerdown',e=>{
   } else if(act&&act.kind==='pan'){ view={...act.v}; fingers.clear(); act=null; paint(); }
   else if(act) return;
   capture(e);
-  const r=rect(), [x,y]=toPage(e,r), tool=(e.buttons&32)?'erase':T.tool;
+  const r=rect(), [x,y]=toPage(e,r), tool=(e.buttons&32)?'erase':T.tool; if(tool!=='hand'&&e.pointerType!=='mouse') armHold(e);
   if(tool==='hand'){ fingers.set(e.pointerId,{x:e.clientX,y:e.clientY}); act=null; startPan(); act.id=e.pointerId; return; }
   if(tool==='text'){ act={kind:'text',id:e.pointerId,pen,x,y,it:items.slice().reverse().find(i=>i.t==='text'&&inside(i,x,y)),dx:0,dy:0}; return; }
   if(tool==='erase'){ act={kind:'erase',id:e.pointerId,pen,before:items,x,y,changed:false}; eraseTo(x,y); return; }
@@ -567,7 +579,8 @@ const inside=(i,x,y)=>{ const b=info(i).b; return x>=b[0]-8&&x<=b[2]+8&&y>=b[1]-
 
 stage.addEventListener('pointermove',e=>{
   if(e.pointerType==='pen') lastPen=Date.now();
-  if(!act) return;
+  if(!act) return; moveHold(e);
+  if(act.kind==='ring'){ if(e.pointerId===act.id){ const b=ringAt(e); ring.querySelectorAll('button').forEach(q=>q.classList.toggle('on',q===b)); } return; }
   if(act.kind==='pan'){
     const f=fingers.get(e.pointerId); if(!f) return; f.x=e.clientX; f.y=e.clientY;
     const r=rect(), now=[...fingers.values()].map(a=>({x:a.x-r.left,y:a.y-r.top})), o=act.f0; view={...act.v};
@@ -594,7 +607,8 @@ function drawLive(){ if(lraf) return; lraf=requestAnimationFrame(()=>{ lraf=0; i
 
 function up(e){
   if(e.pointerType==='pen') lastPen=Date.now();
-  const a=act;
+  const a=act; stopHold();
+  if(a&&a.kind==='ring'){ if(e.pointerId===a.id){ act=null; const b=e.type==='pointerup'&&ringAt(e); if(b) pickRing(b.dataset.k); } return; } // 댄 채로 끌어가 떼면 바로 고르고, 그냥 떼면 펼쳐 둔다
   if(a&&a.kind==='pan'){
     if(!fingers.delete(e.pointerId)) return;
     if(a.flip&&fl&&fl.drag){ act=null; fingers.clear(); cancelAnimationFrame(fl.raf); runFlip(e.type!=='pointercancel'&&(fl.t>.28||a.vel>.45)&&a.vel>-.3?1:0,true); return; }
@@ -626,6 +640,20 @@ for(const n of ['touchstart','touchmove']) stage.addEventListener(n,e=>{ if(e.ta
 for(const n of ['gesturestart','contextmenu','dblclick']) document.addEventListener(n,e=>{ if(!e.target.closest('input,textarea')) e.preventDefault(); });
 stage.addEventListener('wheel',e=>{ if(!cur) return; e.preventDefault(); endTyping(); const r=rect(); if(e.ctrlKey||e.metaKey) zoomAt(e.clientX-r.left,e.clientY-r.top,Math.exp(-e.deltaY*.006)); else { view.x-=e.deltaX; view.y-=e.deltaY; } clamp(); paint(); },{passive:false});
 function tap(e){ const [x,y]=toPage(e,rect()); const h=hits.find(h=>x>=h.x&&x<=h.x+h.w&&y>=h.y&&y<=h.y+h.h); if(h) h.type==='day'&&cur.type!=='week'?goDay(h.date):goDate(h.type,h.date); }
+
+/* 펜촉 둘레 도구: 펜을 한곳에 잠깐 대고 있으면 펼쳐진다 (웹에서는 애플펜슬의 쥐기·두 번 탭 신호를 받을 수 없다) */
+const ring=$('#ring'), RING=[['pen','펜'],['mark','형광펜'],['erase','지우개'],['text','글자'],['redo','다시 하기'],['undo','되돌리기']];
+let holdT=0, holdAt=null;
+function armHold(e){ clearTimeout(holdT); holdAt={x:e.clientX,y:e.clientY}; holdT=setTimeout(()=>{ const a=act; if(!a||(a.kind!=='draw'&&a.kind!=='erase'&&a.kind!=='text')) return; if(a.kind==='erase'&&a.changed) items=a.before; editing=null; clearLive(); paint(); act={kind:'ring',id:a.id,pen:a.pen,moved:false}; openRing(holdAt.x,holdAt.y); },520); }
+function moveHold(e){ if(holdT&&holdAt&&Math.hypot(e.clientX-holdAt.x,e.clientY-holdAt.y)>5) stopHold(); }
+function stopHold(){ clearTimeout(holdT); holdT=0; }
+function openRing(cx,cy){
+  const r=app.getBoundingClientRect(), m=94, x=Math.max(m,Math.min(r.width-m,cx-r.left)), y=Math.max(m,Math.min(r.height-m,cy-r.top));
+  ring.style.left=x+'px'; ring.style.top=y+'px'; ring.hidden=false;
+  ring.replaceChildren(...RING.map(([k,n],i)=>{ const b=el('button','ib'), t=-Math.PI/2+i*Math.PI/3; b.dataset.k=k; b.setAttribute('aria-label',n); b.style.left=Math.cos(t)*62+'px'; b.style.top=Math.sin(t)*62+'px'; b.innerHTML=`<svg><use href="#i-${k}"/></svg>`; b.setAttribute('aria-pressed',k===T.tool); if(k==='undo') b.disabled=!undoS.length; if(k==='redo') b.disabled=!redoS.length; b.onclick=()=>pickRing(k); return b; }));
+}
+function pickRing(k){ ring.hidden=true; if(k==='undo') undo(); else if(k==='redo') redo(); else { T.tool=k; saveT(); drawTools(); } }
+const ringAt=e=>{ const b=document.elementFromPoint(e.clientX,e.clientY)?.closest('#ring button'); return b&&!b.disabled?b:null; };
 
 /* 지우개 */
 function eraseTo(x,y){
@@ -677,6 +705,7 @@ function el(tag,cls,txt){ const e=document.createElement(tag); if(cls) e.classNa
 function drawTools(){
   document.querySelectorAll('[data-tool].ib').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tool===T.tool));
   $('#finger').setAttribute('aria-pressed',T.finger); stage.dataset.tool=T.tool;
+  queueMicrotask(placeTools); // 도구에 따라 막대 길이가 달라지므로 화면 안에 다시 맞춘다
   const box=$('#opts'), o=OPT[T.tool], v=T[T.tool]; box.replaceChildren(); if(!o) return;
   const btn=(cls,label,on,fn,style,val)=>{ const b=el('button',cls); b.setAttribute('aria-label',label); b.setAttribute('aria-pressed',on); const i=el('i'); i.style.setProperty(style,val); b.append(i); b.onclick=()=>{ endTyping(); fn(); saveT(); drawTools(); }; box.append(b); return b; };
   if(T.tool==='erase') for(const [k,n] of [['part','닿은 부분만'],['whole','획 전체']]){ const b=el('button','seg',n); b.setAttribute('aria-pressed',v.mode===k); b.onclick=()=>{ v.mode=k; saveT(); drawTools(); }; box.append(b); }
@@ -699,6 +728,38 @@ addEventListener('keydown',e=>{
   if(m&&k==='z'){ e.preventDefault(); e.shiftKey?redo():undo(); } else if(m&&k==='y'){ e.preventDefault(); redo(); }
   else if(!m&&k==='arrowleft') turn(-1); else if(!m&&k==='arrowright') turn(1); else if(k==='escape'){ hideMenu(); closePanel(); }
 });
+
+/* ---------- 도구 막대 옮기기, 화면 넓게 쓰기 ---------- */
+// bar.float가 없으면 위쪽에 고정. x, y는 화면 크기에 대한 비율이라 화면을 돌려도 비슷한 자리에 남는다
+const app=$('#app'), tools=$('#tools');
+let bar=pref.get('bar',{}), gripping=null;
+function placeTools(){
+  const f=!!bar.float; if(f&&tools.parentNode!==app) app.append(tools); if(!f&&tools.parentNode===app) $('#bar').append(tools);
+  tools.classList.toggle('float',f); tools.classList.toggle('v',f&&!!bar.v); tools.classList.toggle('folded',f&&!!bar.folded); $('#bar').classList.toggle('notools',f);
+  if(f){ // 위쪽 메뉴와 색인 탭을 가리지 않게 종이 영역 안에만 둔다
+    const X=stage.offsetLeft, Y=stage.offsetTop; tools.style.maxWidth=stage.clientWidth-16+'px'; tools.style.maxHeight=stage.clientHeight-16+'px';
+    tools.style.left=Math.max(X+8,Math.min(X+stage.clientWidth-tools.offsetWidth-8,bar.x*app.clientWidth))+'px'; tools.style.top=Math.max(Y+8,Math.min(Y+stage.clientHeight-tools.offsetHeight-8,bar.y*app.clientHeight))+'px';
+  } else tools.removeAttribute('style');
+  const b=$('#fold'); b.setAttribute('aria-label',bar.folded?'도구 막대 펼치기':'도구 막대 접기'); b.querySelector('use').setAttribute('href',bar.folded?'#i-'+T.tool:'#i-fold');
+}
+function dockTools(){ bar={}; pref.set('bar',bar); placeTools(); }
+$('#grip').addEventListener('pointerdown',e=>{ e.preventDefault(); endTyping(); hideMenu(); const r=tools.getBoundingClientRect(); gripping={id:e.pointerId,x:e.clientX,y:e.clientY,dx:e.clientX-r.left,dy:e.clientY-r.top,on:false}; try{ $('#grip').setPointerCapture(e.pointerId); }catch{} });
+// 막대가 화면 안의 다른 자리로 옮겨 붙는 동안에도 끊기지 않게 창 전체에서 움직임을 받는다
+addEventListener('pointermove',e=>{
+  const g=gripping; if(!g||e.pointerId!==g.id) return; if(!g.on&&Math.hypot(e.clientX-g.x,e.clientY-g.y)<8) return;
+  if(!g.on){ g.on=true; if(!bar.float) bar={float:true,x:0,y:0}; }
+  const r=app.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top, k=Math.min(64,r.width*.1), z=bar.v?k*2:k, v=x<stage.offsetLeft+z||x>stage.offsetLeft+stage.clientWidth-z; // 양옆 가장자리로 가져가면 세로로 선다
+  if(v!==!!bar.v){ bar.v=v; g.dx=g.dy=v?22:15; }
+  bar.x=(x-g.dx)/r.width; bar.y=(y-g.dy)/r.height; placeTools();
+});
+function dropTools(e){ const g=gripping; if(!g||e.pointerId!==g.id) return; gripping=null; if(!g.on) return;
+  const b=$('#bar').getBoundingClientRect(); if(!app.classList.contains('wide')&&e.clientY<b.bottom) return dockTools(); // 위쪽 막대에 놓으면 다시 고정
+  bar.x=tools.offsetLeft/app.clientWidth; bar.y=tools.offsetTop/app.clientHeight; pref.set('bar',bar); placeTools(); }
+addEventListener('pointerup',dropTools); addEventListener('pointercancel',dropTools);
+$('#fold').onclick=()=>{ endTyping(); bar.folded=!bar.folded; pref.set('bar',bar); placeTools(); };
+function setWide(on){ endTyping(); hideMenu(); closePanel(); app.classList.toggle('wide',on); $('#show').hidden=!on; pref.set('wide',on); placeTools(); }
+$('#wide').onclick=()=>setWide(true); $('#show').onclick=()=>setWide(false);
+new ResizeObserver(()=>{ if(bar.float&&!gripping) placeTools(); }).observe(stage);
 
 /* ---------- 색인 탭과 페이지 목록 ---------- */
 let ptype='day', picking=null, io=null;
@@ -813,6 +874,7 @@ $('#more').onclick=e=>{
     if(cur.type==='note'){ it('제목 바꾸기',rename); it('앞으로 옮기기',()=>move(-1)); it('뒤로 옮기기',()=>move(1)); }
     it('인쇄하기',()=>printPages([cur.id])); it('PDF로 저장',()=>savePdf([cur.id])); it('이미지로 저장',savePng); it('다른 기기로 보내기',()=>sendPages([cur.id])); it('이 페이지 필기 모두 지우기',async()=>{ if(items.length&&await ask('이 페이지의 필기를 모두 지울까요?','페이지는 남습니다. 되돌리기 버튼으로 복구할 수 있습니다.','지우기')){ commit([]); paint(); } }); it('이 페이지 삭제',()=>askRemove([cur.id]),'bad'); m.append(el('hr'));
   }
+  it('화면 넓게 쓰기',()=>setWide(true)); if(bar.float) it('도구 막대 위로 되돌리기',dockTools);
   it(pref.get('flip',true)?'넘김 효과 끄기':'넘김 효과 켜기',()=>pref.set('flip',!pref.get('flip',true))); it('백업과 기기 옮기기',openStore); it(newer?'새 버전 적용하기':'새 버전 확인',()=>newer?applyUpdate():checkUpdate(true)); m.hidden=false; m.style.top=$('#stage').getBoundingClientRect().top+6+'px';
 };
 document.addEventListener('pointerdown',e=>{ if(!e.target.closest('#menu,#more')) hideMenu(); });
@@ -822,7 +884,7 @@ function ask(t,p,yes,val){
     let out=isT?null:false; $('#ask-yes').className='tb '+(yes==='삭제'||yes==='지우기'?'danger':'solid'); $('#ask-yes').onclick=()=>{ out=isT?i.value.trim():true; d.close(); }; i.onkeydown=e=>{ if(e.key==='Enter'&&!e.isComposing) $('#ask-yes').click(); }; $('#ask-no').onclick=()=>d.close(); d.onclose=()=>ok(out); d.showModal(); });
 }
 async function rename(){ const v=await ask('제목 바꾸기','','바꾸기',cur.title||''); if(v===null) return; cur.title=v; await tx('readwrite',a=>{ a.put(cur); }); tell(); $('#title').textContent=titleOf(cur); paint(); }
-async function move(n){ const l=inGroup('note'), i=l.indexOf(cur), o=l[i+n]; if(!o) return toast(n<0?'이미 맨 앞입니다.':'이미 맨 뒤입니다.'); l[i]=o; l[i+n]=cur; l.forEach((p,k)=>p.order=k+1); await flush(); await tx('readwrite',a=>{ l.forEach(p=>a.put(p)); }); tell(); hasP=i+n>0; hasN=i+n<l.length-1; near.clear(); syncNav(); toast(`${l.length}장 중 ${i+n+1}번째로 옮겼습니다.`); }
+async function move(n){ const l=inGroup('note'), i=l.indexOf(cur), o=l[i+n]; if(!o) return toast(n<0?'이미 맨 앞입니다.':'이미 맨 뒤입니다.'); l[i]=o; l[i+n]=cur; l.forEach((p,k)=>p.order=k+1); await flush(); await tx('readwrite',a=>{ l.forEach(p=>a.put(p)); }); tell(); { const w=inGroup('all'), k=w.indexOf(cur); hasP=k>0; hasN=k<w.length-1; } paint(); near.clear(); syncNav(); toast(`${l.length}장 중 ${i+n+1}번째로 옮겼습니다.`); }
 let tt=0;
 function toast(s,b,f,ms=5000){ const t=$('#toast'), k=t.querySelector('button'); t.querySelector('span').textContent=s; k.hidden=!b; k.textContent=b||''; k.onclick=()=>{ t.hidden=true; f&&f(); }; t.hidden=false; clearTimeout(tt); tt=setTimeout(()=>t.hidden=true,b?Math.max(ms,8000):ms); }
 
@@ -947,9 +1009,9 @@ async function applyUpdate(){
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&db) checkUpdate(); });
 
 /* ---------- 시작 ---------- */
-if(chan) chan.onmessage=async()=>{ near.clear(); if(dirty||act||typingAt||fl) return; pages=await tx('readonly',a=>a.getAll()); const id=cur&&cur.id; if(!id||pages.some(p=>p.id===id)){ const v={...view}; await openPage(id||pages[0]?.id); if(id){ view=v; clamp(); paint(); } } else openPage(pages[0]?.id); refreshPanel(); };
+if(chan) chan.onmessage=async()=>{ near.clear(); nos=null; if(dirty||act||typingAt||fl) return; pages=await tx('readonly',a=>a.getAll()); const id=cur&&cur.id; if(!id||pages.some(p=>p.id===id)){ const v={...view}; await openPage(id||pages[0]?.id); if(id){ view=v; clamp(); paint(); } } else openPage(pages[0]?.id); refreshPanel(); };
 (async()=>{
-  drawTools(); drawTabs(); syncUndo();
+  drawTools(); drawTabs(); syncUndo(); if(pref.get('wide',false)) setWide(true);
   try{ db=await openDB(); db.onversionchange=()=>db.close(); pages=await tx('readonly',a=>a.getAll()); }
   catch(e){ $('#empty').hidden=false; $('#empty h2').textContent='저장 공간을 열 수 없습니다'; $('#empty p').textContent='비공개 창이라면 일반 창에서 열어 주세요. 브라우저의 사이트 데이터 저장도 허용되어 있어야 합니다.'; $('#starter').hidden=$('#empty-add').hidden=true; return; }
   await safely(upgrade);

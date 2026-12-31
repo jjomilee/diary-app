@@ -23,7 +23,7 @@ h1,h2,p,dl{margin:0}
 h1{font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:96px;max-width:210px;text-align:center}
 .ib{width:42px;height:42px;flex:none;border:0;background:none;border-radius:8px;display:grid;place-items:center;padding:0;color:inherit}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-#bar .ib[aria-pressed=true]{background:var(--onbar);color:var(--bar)}
+.tools .ib[aria-pressed=true]{background:var(--onbar);color:var(--bar)}
 button:disabled{opacity:.35;cursor:default}
 .tb{height:38px;padding:0 13px;border:1px solid var(--line);background:var(--paper);border-radius:8px;font-size:15px;font-weight:600;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:none}
 .tb svg{width:18px;height:18px}
@@ -38,10 +38,10 @@ button:disabled{opacity:.35;cursor:default}
 .sw.any i{background:conic-gradient(#c33,#c93,#4a4,#39c,#63b,#c33)}
 .wd i{background:currentColor;border:0;width:var(--d);height:var(--d)}
 .wd{border-radius:8px;color:var(--onbar)}
-#bar .wd[aria-pressed=true]{background:var(--onbar);color:var(--bar);height:38px}
+.tools .wd[aria-pressed=true]{background:var(--onbar);color:var(--bar);height:38px}
 .wd[aria-pressed=true] i{width:var(--d);height:var(--d);border:0}
 .seg{height:36px;border:0;background:none;padding:0 10px;font-size:14px;font-weight:600;border-radius:8px;white-space:nowrap}
-#bar .seg[aria-pressed=true]{background:var(--onbar);color:var(--bar)}
+.tools .seg[aria-pressed=true]{background:var(--onbar);color:var(--bar)}
 .gap{width:8px;flex:none}
 
 #stage{grid-area:stage;position:relative;background:var(--desk);overflow:hidden;touch-action:none}
@@ -108,7 +108,6 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:16px 0;font-s
 @media(max-width:1260px){
   #bar{flex-direction:column;align-items:stretch;padding-bottom:4px}
   .nav{order:0}.nav .grow{display:block}
-  .tools{overflow-x:auto;scrollbar-width:none}
   h1{max-width:none}
 }
 @media(max-width:560px){
@@ -143,3 +142,37 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:16px 0;font-s
   #print div:last-child{break-after:auto}
   #print img{display:block;max-width:100%;max-height:100%}
 }
+/* 옮길 수 있는 도구 막대 */
+.tin{display:flex;align-items:center;gap:2px;flex:1;min-width:0;overflow:auto;scrollbar-width:none}
+.tin::-webkit-scrollbar{display:none}
+.tin>.grow{min-width:0}
+#grip{width:26px;touch-action:none;cursor:grab;opacity:.7}
+#fold{display:none}
+#bar.notools .nav{flex:1}#bar.notools .nav .grow{display:block}
+.tools.float{position:absolute;z-index:1;background:var(--bar);color:var(--onbar);border-radius:12px;padding:3px;flex:none}
+.tools.float #fold{display:grid}
+.tools.float .tin{flex:0 1 auto}
+.tools.float .tin>.grow{display:none}
+.tools.float.folded .tin{display:none}
+.tools.float.v{flex-direction:column}
+.tools.float.v .tin,.tools.float.v .set{flex-direction:column}
+.tools.float.v .tin{min-height:0;justify-content:flex-start}
+.tools.float.v .set+.set{margin:6px 0 0}
+.tools.float.v .set{flex:none}
+.tools.float.v .ib{height:37px}
+.tools.float.v .sw{width:42px;height:34px}
+.tools.float.v #bar .wd,.tools.float.v .wd[aria-pressed=true]{height:34px}
+.tools.float.v #grip{width:42px;height:26px}.tools.float.v #grip svg{transform:rotate(90deg)}
+.tools.float.v .seg{width:46px;height:44px;padding:0 2px;font-size:12px;line-height:1.25;white-space:normal}
+.tools.float.v .gap{height:6px}
+#app.wide{--tabw:0px}
+#app.wide #bar,#app.wide #tabs{display:none}
+#app.wide #panel{right:env(safe-area-inset-right)}
+#show{position:absolute;z-index:1;right:calc(6px + env(safe-area-inset-right));top:calc(6px + env(safe-area-inset-top));background:var(--bar);color:var(--onbar);opacity:.5}
+@media(max-width:560px){#wide{display:none}}
+/* 펜촉 둘레 도구 */
+#ring{position:absolute;z-index:4;width:0;height:0}
+#ring::before{content:"";box-sizing:border-box;position:absolute;left:-90px;top:-90px;width:180px;height:180px;border-radius:50%;border:56px solid rgba(36,57,74,.93);pointer-events:none}
+#ring .ib{position:absolute;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;color:var(--onbar);touch-action:none}
+#ring .ib[aria-pressed=true]{background:var(--act)}
+#ring .ib.on{background:var(--onbar);color:var(--bar)}
