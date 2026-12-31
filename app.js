@@ -10,8 +10,8 @@
    5. 새 노트 속지는 PAPERS에 한 항목만 추가하면 '페이지 추가'에 자동으로 나온다. 기존 이름표(line, grid …)는 지우지 않는다.
    6. 페이지를 지우는 코드를 새로 만들면 syncer().removed(ids)를 불러야 다른 기기에서도 지워진다. 페이지나 필기를 바꾼 뒤에는 tell()을 부른다.
    7. 페이지에 새 필드를 추가하면 cleanPage에도, 획에 추가하면 cleanItem과 sync.js의 fp에도 넣어야 다른 기기로 전해진다. */
-const VERSION = '10';
-const CHANGES = '메뉴의 기기 동기화에서 로그인하면 여러 기기에서 같은 다이어리를 쓸 수 있습니다.';
+const VERSION = '11';
+const CHANGES = '가로 화면에서 앞 장으로 넘길 때의 어긋남을 고치고, 책장 넘기는 소리를 넣었습니다. 소리는 메뉴에서 끌 수 있습니다.';
 const LAYOUT = 3; // 1: 첫 버전, 2: 종이 다이어리 형식, 3: 노트와 일간도 두 쪽 펼침
 const $ = s => document.querySelector(s);
 let W = 1000; const H = 1414; // W는 펼침면(연간, 월간, 주간)에서 2000
@@ -474,6 +474,31 @@ function showPage(p,its,end){
   near.clear(); const tok=openTok; for(const q of [list[i-1],list[i+1]]) if(q&&i>=0) getInk(q.id).then(x=>{ if(tok===openTok&&cur===p) near.set(q.id,x); }).catch(()=>{});
 }
 
+/* ---------- 책장 넘기는 소리 ---------- */
+// 녹음 파일 없이 기기에서 만든다. 종이가 쓸리는 소리에 끝에서 살짝 내려앉는 소리를 더한다
+let ac=null, papers=[];
+const soundOn=()=>pref.get('sound',true);
+function wakeSound(){
+  if(!soundOn()) return; const A=window.AudioContext||window.webkitAudioContext; if(!A) return;
+  try{ if(!ac){ if(navigator.audioSession) navigator.audioSession.type='ambient'; ac=new A(); } if(ac.state!=='running') ac.resume().catch(()=>{}); }catch{}
+}
+for(const n of ['pointerup','keydown']) addEventListener(n,wakeSound,true); // 브라우저는 손이 닿은 뒤에만 소리를 허용한다
+function makePaper(rate){
+  const len=Math.floor(rate*.62), buf=ac.createBuffer(1,len,rate), d=buf.getChannelData(0), peak=.1+Math.random()*.06, land=.44+Math.random()*.05; let lo=0, lo2=0, hp=0, soft=0, crk=.5, aim=.5, top=0;
+  for(let i=0;i<len;i++){
+    const t=i/rate, w=Math.random()*2-1, sweep=1300+2600*Math.exp(-(((t-.2)/.16)**2)), k=1-Math.exp(-2*Math.PI*sweep/rate);
+    lo+=(w-lo)*k; lo2+=(lo-lo2)*k; hp+=(lo2-hp)*(1-Math.exp(-2*Math.PI*450/rate)); soft+=(w-soft)*(1-Math.exp(-2*Math.PI*900/rate));
+    if(i%Math.floor(rate/110)===0) aim=.25+Math.random()*.75; crk+=(aim-crk)*.012;
+    const env=Math.min(1,t/.03)*(.35+.65*Math.exp(-(((t-peak-.08)/.13)**2)))*Math.max(0,1-(t/.56))**.8, tap=Math.exp(-(((t-land)/.022)**2));
+    d[i]=(lo2-hp)*env*crk+soft*tap*.3; top=Math.max(top,Math.abs(d[i]));
+  }
+  const fade=Math.floor(rate*.03); for(let i=0;i<len;i++) d[i]*=.8/top*Math.min(1,(len-1-i)/fade); return buf;
+}
+function paperSound(){
+  if(!soundOn()) return; wakeSound(); if(!ac) return;
+  try{ if(!papers.length) papers=[0,1,2].map(()=>makePaper(ac.sampleRate)); const s=ac.createBufferSource(), v=ac.createGain(); s.buffer=papers[Math.floor(Math.random()*papers.length)]; s.playbackRate.value=.92+Math.random()*.18; v.gain.value=.3; s.connect(v).connect(ac.destination); s.start(); }catch{}
+}
+
 /* ---------- 책장 넘기기 ---------- */
 // A=앞 페이지, B=뒤 페이지. 종이 한 장을 세로 띠로 잘라 휘어진 곡면 위에 놓고 원근을 준다.
 const near=new Map(), flipC=$('#flip'), fc=flipC.getContext('2d');
@@ -486,11 +511,11 @@ const canTurn=n=>inside2(n)||!!neighbor(n);
 function beginFlip(n,v0){
   if(!flipOn()) return false;
   const one=oneSide(), solo=one||W===1000, same=inside2(n), h0=one?sideOf():0, p=same?cur:neighbor(n), its=same?items:p&&near.get(p.id); if(!its) return false;
-  const h1=same?1-h0:n<0&&widthOf(p)>1000?1:0, c0=cur, W0=W, keep=view; cur=p; W=widthOf(p); view={s:1,x:0,y:0}; fitView(h1===1); const v1=view, one1=oneSide(), W1=W; cur=c0; W=W0; view=keep;
+  const h1=!solo?0:same?1-h0:n<0&&widthOf(p)>1000?1:0, c0=cur, W0=W, keep=view; cur=p; W=widthOf(p); view={s:1,x:0,y:0}; fitView(h1===1); const v1=view, one1=oneSide(), W1=W; cur=c0; W=W0; view=keep;
   if(solo?!(one1||W1===1000):one1||W1!==W) return false; // 보는 방식이 서로 다르면 효과 없이 연다
   endTyping(); flush(); cancelAnimationFrame(glideR);
   const w=solo?1000:W, q=Math.min(Math.max(v0.s,v1.s)*DPR,solo?2:2400/W), img=(pg,it,h)=>{ const c=document.createElement('canvas'); c.width=Math.round(w*q); c.height=Math.round(H*q); drawPage(c.getContext('2d'),pg,it,q,h*1000); return c; };
-  const a=img(cur,items,h0), b=img(p,its,h1), cam=(v,h)=>({s:v.s,x:v.x+h*1000*v.s,y:v.y});
+  const a=img(cur,items,h0), b=img(p,its,h1), cam=(v,h)=>({s:v.s,x:v.x+h*1000*v.s,y:v.y}); // h0, h1은 한 쪽씩 볼 때만 쓰고, 두 쪽을 함께 볼 때는 늘 0이다
   fl={n,p,its,same,h1,view1:v1,v0:cam(v0,h0),v1:cam(v1,h1),w,q,A:n>0?a:b,B:n>0?b:a,book:!solo,t:0,raf:0};
   if(flipC.width!==base.width||flipC.height!==base.height){ flipC.width=base.width; flipC.height=base.height; }
   drawFlip(0); flipC.hidden=false; base.style.visibility=live.style.visibility='hidden'; return true;
@@ -519,7 +544,7 @@ function drawFlip(t){
   c.restore();
 }
 function runFlip(to,soft){ // to: 1이면 넘기고 0이면 제자리
-  const f=fl, from=f.t, t0=performance.now(), ms=Math.max(180,(soft?520:720)*Math.abs(to-from)); f.to=to; f.drag=false;
+  const f=fl, from=f.t, t0=performance.now(), ms=Math.max(180,(soft?520:720)*Math.abs(to-from)); f.to=to; f.drag=false; if(to===1) paperSound();
   const go=now=>{ if(fl!==f) return; const k=Math.min(1,Math.max(0,(now-t0)/ms)), e=soft?1-(1-k)**2.4:k<.5?2*k*k:1-(2-2*k)**2/2; if(k<1){ drawFlip(from+(to-from)*e); f.raf=requestAnimationFrame(go); } else endFlip(); };
   f.raf=requestAnimationFrame(go);
 }
@@ -529,10 +554,10 @@ function dropFlip(){ if(fl) hideFlip(); }
 function glide(x){ const a=view.x, t0=performance.now(), go=n=>{ const k=Math.min(1,Math.max(0,(n-t0)/260)); view.x=a+(x-a)*(1-(1-k)**3); clamp(); render(); if(k<1) glideR=requestAnimationFrame(go); }; cancelAnimationFrame(glideR); glideR=requestAnimationFrame(go); }
 async function turn(n){
   if(!cur) return; if(fl) endFlip();
-  if(inside2(n)){ if(beginFlip(n,view)) runFlip(1); else { lastSide=n>0?1:0; glide(n>0?rightX():12); } return; }
+  if(inside2(n)){ if(beginFlip(n,view)) runFlip(1); else { paperSound(); lastSide=n>0?1:0; glide(n>0?rightX():12); } return; }
   const p=neighbor(n), c0=cur; if(!p) return;
   if(!near.has(p.id)&&flipOn()){ const x=await getInk(p.id); if(cur!==c0||fl) return; near.set(p.id,x); }
-  if(beginFlip(n,view)) runFlip(1); else openPage(p.id,n<0);
+  if(beginFlip(n,view)) runFlip(1); else { paperSound(); openPage(p.id,n<0); }
 }
 async function addPages(list){
   await tx('readwrite',(a)=>{ list.forEach(p=>a.put(p)); }); pages.push(...list); tell();
@@ -956,7 +981,7 @@ $('#more').onclick=e=>{
     it('인쇄하기',()=>printPages([cur.id])); it('PDF로 저장',()=>savePdf([cur.id])); it('이미지로 저장',savePng); it('다른 기기로 보내기',()=>sendPages([cur.id])); it('이 페이지 필기 모두 지우기',async()=>{ if(items.length&&await ask('이 페이지의 필기를 모두 지울까요?','페이지는 남습니다. 되돌리기 버튼으로 복구할 수 있습니다.','지우기')){ commit([]); paint(); } }); it('이 페이지 삭제',()=>askRemove([cur.id]),'bad'); m.append(el('hr'));
   }
   it('화면 넓게 쓰기',()=>setWide(true)); if(bar.float) it('도구 막대 위로 되돌리기',dockTools);
-  it(pref.get('flip',true)?'넘김 효과 끄기':'넘김 효과 켜기',()=>pref.set('flip',!pref.get('flip',true))); it(syncer().label(),syncer().open); it('백업과 기기 옮기기',openStore); it(newer?'새 버전 적용하기':'새 버전 확인',()=>newer?applyUpdate():checkUpdate(true)); m.hidden=false; m.style.top=$('#stage').getBoundingClientRect().top+6+'px';
+  it(pref.get('flip',true)?'넘김 효과 끄기':'넘김 효과 켜기',()=>pref.set('flip',!pref.get('flip',true))); it(soundOn()?'넘기는 소리 끄기':'넘기는 소리 켜기',()=>{ pref.set('sound',!soundOn()); if(soundOn()) paperSound(); }); it(syncer().label(),syncer().open); it('백업과 기기 옮기기',openStore); it(newer?'새 버전 적용하기':'새 버전 확인',()=>newer?applyUpdate():checkUpdate(true)); m.hidden=false; m.style.top=$('#stage').getBoundingClientRect().top+6+'px';
 };
 document.addEventListener('pointerdown',e=>{ if(!e.target.closest('#menu,#more')) hideMenu(); });
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
