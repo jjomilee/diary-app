@@ -10,8 +10,8 @@
    5. 새 노트 속지는 PAPERS에 한 항목만 추가하면 '페이지 추가'에 자동으로 나온다. 기존 이름표(line, grid …)는 지우지 않는다.
    6. 페이지를 지우는 코드를 새로 만들면 syncer().removed(ids)를 불러야 다른 기기에서도 지워진다. 페이지나 필기를 바꾼 뒤에는 tell()을 부른다.
    7. 페이지에 새 필드를 추가하면 cleanPage에도, 획에 추가하면 cleanItem과 sync.js의 fp에도 넣어야 다른 기기로 전해진다. */
-const VERSION = '13';
-const CHANGES = '글자 메뉴가 화면 폭에 맞게 여러 줄로 정리되어 한눈에 보입니다.';
+const VERSION = '14';
+const CHANGES = '글자 메뉴와 색인 탭도 점 여섯 개 손잡이를 끌어 원하는 자리로 옮길 수 있습니다. 글상자를 옮기는 점은 가운데 위에 있습니다.';
 const LAYOUT = 3; // 1: 첫 버전, 2: 종이 다이어리 형식, 3: 노트와 일간도 두 쪽 펼침
 const $ = s => document.querySelector(s);
 let W = 1000; const H = 1414; // W는 펼침면(연간, 월간, 주간)에서 2000
@@ -787,7 +787,7 @@ function eraseAt(x,y,r){
 }
 
 /* 글자 입력 */
-const ta=$('#typing'), tbar=$('#tbar'), tframe=$('#tframe'); let typingAt=null, keepAt=0, viewWas=null;
+const ta=$('#typing'), tbar=$('#tbar'), tframe=$('#tframe'); let typingAt=null, keepAt=0, viewWas=null, tpos=pref.get('tbar',null), tgrip=null, tgAt=0, tgDone=0; // tpos: 옮겨 둔 글자 메뉴 자리(화면에 대한 비율), 없으면 자동
 const TSIZE=[12,14,16,18,21,24,28,32,36,42,50,60,72,90,110], TBG=['','#fff3b0','#d9f0d3','#d8eaf7','#fbdde3','#e7eaec'], VV=window.visualViewport;
 // 체크 상자를 누르면 완료 표시가 바뀐다. 어느 도구를 쓰고 있든 손가락으로 누를 수 있다
 function tapCheck(x,y){
@@ -811,18 +811,25 @@ function placeTyping(){
   const h=Math.max(ta.scrollHeight,o.w*LH*s), vb=seenBottom(), small=ar.width<620, kb=vb<sr.height-60||small;
   tbar.classList.toggle('dock',kb); tbar.classList.toggle('small',small); tbar.style.left='0px'; tbar.style.width=small?ar.width+'px':Math.min(ar.width-16,660)+'px';
   // 쓰는 줄이 키보드나 도구 줄에 가려지면 종이를 위로 올린다
-  const caret=wrap({...o,text:ta.value.slice(0,ta.selectionEnd)}).length*o.w*LH*s, low=vb-(kb?tbar.offsetHeight+14:12), y0=view.y+o.y*s; if(y0+caret>low){ view.y-=y0+caret-low; paint(); } else if(y0+caret<o.w*LH*s+8){ view.y+=o.w*LH*s+8-(y0+caret); paint(); }
+  const lh=o.w*LH*s, end=view.y+o.y*s+wrap({...o,text:ta.value.slice(0,ta.selectionEnd)}).length*lh, bh=tbar.offsetHeight, bw=tbar.offsetWidth; let bx=0, by=0, d=0;
+  if(tpos){ // 사용자가 옮긴 자리. 쓰는 줄이 메뉴에 가리면 종이를 움직인다
+    bx=small?0:Math.max(8,Math.min(ar.width-bw-8,tpos.x*ar.width)); by=Math.max(oy+4,Math.min(oy+vb-bh-4,tpos.y*ar.height)); const t=by-oy, L=ox+view.x+o.x*s;
+    if(end>vb-12) d=vb-12-end; if(L<bx+bw&&L+boxW(o)*s>bx&&end+d>t-14&&end+d-lh<t+bh+30) d=(t>2*lh+24?t-14:t+bh+30+lh)-end;
+  } else if(end>vb-(kb?bh+14:12)) d=vb-(kb?bh+14:12)-end;
+  if(end+d<lh+8&&!(tpos&&d>0)) d=lh+8-end; if(d&&!tgrip){ view.y+=d; paint(); }
   const L=view.x+o.x*s, Y=view.y+o.y*s, w=boxW(o)*s; Object.assign(ta.style,{left:L+'px',top:Y+'px',height:h+'px'});
   Object.assign(tframe.style,{left:L-8+'px',top:Y-6+'px',width:w+16+'px',height:h+12+'px'});
-  if(kb){ tbar.style.left=(ar.width-tbar.offsetWidth)/2+'px'; tbar.style.top=oy+vb-tbar.offsetHeight+'px'; }
-  else { const bh=tbar.offsetHeight, up=oy+Y-bh-34; tbar.style.left=Math.max(8,Math.min(ox+sr.width-tbar.offsetWidth-8,ox+L-8))+'px'; tbar.style.top=(up>oy+4?up:Math.min(oy+vb-bh-8,oy+Y+h+14))+'px'; }
+  tframe.firstElementChild.style.left=(Math.max(L-8,0)+Math.min(L+w+8,sr.width-46))/2-L+8-20+'px'; // 옮기기 점: 화면에 보이는 글상자의 가운데 위
+  if(tpos){ tbar.style.left=bx+'px'; tbar.style.top=by+'px'; }
+  else if(kb){ tbar.style.left=(ar.width-tbar.offsetWidth)/2+'px'; tbar.style.top=oy+vb-tbar.offsetHeight+'px'; }
+  else { const up=oy+Y-bh-34; tbar.style.left=Math.max(8,Math.min(ox+sr.width-tbar.offsetWidth-8,ox+L-8))+'px'; tbar.style.top=(up>oy+4?up:Math.min(oy+vb-bh-8,oy+Y+h+14))+'px'; }
 }
 function setText(k,v){ const o=typingAt&&typingAt.o; if(!o) return; if(v) o[k]=v; else delete o[k]; if(['b','ff','c','w'].includes(k)){ if(v) T.text[k]=v; else delete T.text[k]; saveT(); } if((k==='al'&&v||k==='bg'&&v)&&!o.bw&&!ta.value) o.bw=Math.min(boxW(o),420); drawTbar(); placeTyping(); if(k==='c'||k==='w') drawTools(); }
 function drawTbar(){
   const o=typingAt.o; let grp; const gap=()=>tbar.append(grp=el('div')); tbar.replaceChildren(); gap(); // 묶음(div)마다 통째로 줄이 바뀐다
   const b=(txt,label,fn,on,cls)=>{ const e=el('button',cls||'',txt); e.type='button'; e.setAttribute('aria-label',label); e.title=label; if(on!==undefined) e.setAttribute('aria-pressed',!!on); e.onclick=()=>{ keepAt=Date.now(); fn(); if(typingAt) ta.focus({preventScroll:true}); }; grp.append(e); return e; };
   const step=n=>{ const i=n>0?TSIZE.findIndex(z=>z>o.w):TSIZE.length-1-[...TSIZE].reverse().findIndex(z=>z<o.w); if(TSIZE[i]&&(n>0?TSIZE[i]>o.w:TSIZE[i]<o.w)) setText('w',TSIZE[i]); };
-  b('완료','글자 입력 마치기',endTyping,undefined,'ok'); gap();
+  b('','메뉴 옮기기. 두 번 누르면 자동 위치',()=>{},undefined,'tg').innerHTML='<svg><use href="#i-grip"/></svg>'; b('완료','글자 입력 마치기',endTyping,undefined,'ok'); gap();
   b('−','글자 작게',()=>step(-1)); grp.append(el('span','',String(Math.round(o.w)))); b('+','글자 크게',()=>step(1)); gap();
   b('가','굵게',()=>setText('b',o.b?0:1),o.b,'fb'); b('가','밑줄',()=>setText('u',o.u?0:1),o.u,'fu'); b('가','취소선',()=>setText('s',o.s?0:1),o.s,'fs'); b(o.ff==='s'?'명조':'고딕','글꼴 바꾸기',()=>setText('ff',o.ff==='s'?'':'s')); gap();
   b('복제','같은 글상자 하나 더',()=>{ const v={...o,text:ta.value}; endTyping(); if(!v.text.trim()) return; const n={...v,x:rd(Math.min(W-90,v.x+24)),y:rd(Math.min(H-40,v.y+wrap(v).length*v.w*LH+16))}; if(n.bw===undefined) n.m=W>1000&&n.x<1000?970:W-30; commit(items.concat(n)); type(n); });
@@ -853,7 +860,15 @@ for(const n of ['pointerdown','mousedown']) for(const q of [tbar,$('#opts')]) q.
 ta.addEventListener('blur',()=>setTimeout(()=>{ if(!typingAt||document.activeElement===ta) return; if(Date.now()-keepAt<700&&!document.hidden) ta.focus({preventScroll:true}); else endTyping(); },0));
 stage.addEventListener('touchend',()=>{ if(typingAt&&document.activeElement!==ta) ta.focus({preventScroll:true}); }); // 사파리는 손을 뗄 때만 키보드를 띄워 준다
 ta.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!e.isComposing) endTyping(); const k=e.key.toLowerCase(); if((e.ctrlKey||e.metaKey)&&(k==='b'||k==='u')){ e.preventDefault(); const f=k; setText(f,typingAt.o[f]?0:1); } e.stopPropagation(); });
-// 틀의 손잡이: 왼쪽 위는 옮기기, 오른쪽은 너비
+// 글자 메뉴 옮기기. 어디를 잡고 끌어도 움직이고, 손잡이를 두 번 누르면 자동 위치로 돌아간다
+tbar.addEventListener('pointerdown',e=>{ tgDone=0; if(!typingAt||e.button>0) return; const q=tbar.getBoundingClientRect(); tgrip={id:e.pointerId,x:e.clientX,y:e.clientY,dx:e.clientX-q.left,dy:e.clientY-q.top,on:false,knob:!!e.target.closest('.tg')}; });
+tbar.addEventListener('click',e=>{ if(Date.now()-tgDone<350){ e.stopPropagation(); e.preventDefault(); if(typingAt) ta.focus({preventScroll:true}); } },true); // 끌고 난 뒤에는 단추가 눌리지 않게
+addEventListener('pointermove',e=>{ const g=tgrip; if(!g||e.pointerId!==g.id||!typingAt) return; keepAt=Date.now(); if(!g.on&&Math.hypot(e.clientX-g.x,e.clientY-g.y)<(g.knob?6:12)) return; g.on=true; const a=app.getBoundingClientRect(); tpos={x:(e.clientX-g.dx-a.left)/a.width,y:(e.clientY-g.dy-a.top)/a.height}; placeTyping(); });
+function dropTbar(e){ const g=tgrip; if(!g||e.pointerId!==g.id) return; tgrip=null; keepAt=Date.now(); const a=app.getBoundingClientRect();
+  if(g.on){ tgAt=0; tgDone=Date.now(); tpos={x:tbar.offsetLeft/a.width,y:tbar.offsetTop/a.height}; pref.set('tbar',tpos); } else if(!g.knob) tgAt=0; else if(Date.now()-tgAt<400){ tgAt=0; tpos=null; pref.set('tbar',null); } else tgAt=Date.now();
+  if(typingAt){ placeTyping(); ta.focus({preventScroll:true}); } }
+addEventListener('pointerup',dropTbar); addEventListener('pointercancel',dropTbar);
+// 틀의 손잡이: 가운데 위는 옮기기, 오른쪽은 너비
 tframe.addEventListener('pointerdown',e=>{
   const h=e.target.closest('b'); if(!h||!typingAt) return; e.preventDefault(); e.stopPropagation(); keepAt=Date.now(); const o=typingAt.o, x0=e.clientX, y0=e.clientY, ox=o.x, oy=o.y, w0=boxW(o), size=h.dataset.h==='w', id=e.pointerId; try{ h.setPointerCapture(id); }catch{}
   const mv=v=>{ if(v.pointerId!==id||!typingAt) return; keepAt=Date.now(); const dx=(v.clientX-x0)/view.s, dy=(v.clientY-y0)/view.s; if(size) o.bw=rd(Math.max(60,Math.min(W-o.x-10,w0+dx))); else { o.x=rd(Math.max(8,Math.min(W-60,ox+dx))); o.y=rd(Math.max(0,Math.min(H-30,oy+dy))); if(!o.bw) o.m=W>1000&&o.x<1000?970:W-30; } placeTyping(); };
@@ -931,13 +946,28 @@ new ResizeObserver(()=>{ if(bar.float&&!gripping) placeTools(); }).observe(stage
 
 /* ---------- 색인 탭과 페이지 목록 ---------- */
 let ptype='day', picking=null, placing=false, io=null;
-/* 색인 탭을 위아래로 끌어 종류 순서를 바꾼다 */
+/* 색인 탭 묶음의 자리: {} 오른쪽, {side:'l'} 왼쪽, {x,y,h} 종이 위에 띄움(h는 가로로 눕힘) */
+let tabAt=pref.get('tabs',{}), tabGrip=null; const tabsEl=$('#tabs'), tabList2=()=>[...tabsEl.querySelectorAll('[data-t]')];
+function placeTabs(){
+  const f=tabAt.x!==undefined; app.classList.toggle('tabs-l',tabAt.side==='l'); app.classList.toggle('tabs-f',f); app.classList.toggle('tabs-h',f&&!!tabAt.h);
+  if(!f){ tabsEl.style.left=tabsEl.style.top=''; return; } const X=stage.offsetLeft, Y=stage.offsetTop;
+  tabsEl.style.left=Math.max(X+6,Math.min(X+stage.clientWidth-tabsEl.offsetWidth-6,tabAt.x*app.clientWidth))+'px'; tabsEl.style.top=Math.max(Y+6,Math.min(Y+stage.clientHeight-tabsEl.offsetHeight-6,tabAt.y*app.clientHeight))+'px';
+}
+function setTabAt(v){ tabAt=v; pref.set('tabs',v); placeTabs(); }
+tabsEl.addEventListener('pointerdown',e=>{ if(!e.target.closest('.tg')||e.button>0) return; e.preventDefault(); endTyping(); hideMenu(); tabGrip={id:e.pointerId,x:e.clientX,y:e.clientY,on:false}; });
+addEventListener('pointermove',e=>{ const g=tabGrip; if(!g||e.pointerId!==g.id) return; if(!g.on){ if(Math.hypot(e.clientX-g.x,e.clientY-g.y)<8) return; g.on=true; closePanel(); }
+  const a=app.getBoundingClientRect(), x=e.clientX-a.left, y=e.clientY-a.top, z=tabAt.h?120:64, h=y>a.height-z||y<stage.offsetTop+z/2; // 위나 아래 가장자리로 가져가면 가로로 눕는다
+  tabAt={x:(x-(h?14:22))/a.width,y:(y-(h?22:14))/a.height,h}; g.side=x>a.width-34?'r':x<34?'l':''; app.dataset.drop=g.side; placeTabs(); });
+function dropTabs(e){ const g=tabGrip; if(!g||e.pointerId!==g.id) return; tabGrip=null; delete app.dataset.drop; if(!g.on) return; setTabAt(g.side==='r'?{}:g.side==='l'?{side:'l'}:{x:tabsEl.offsetLeft/app.clientWidth,y:tabsEl.offsetTop/app.clientHeight,h:tabAt.h}); drawTabs(); }
+addEventListener('pointerup',dropTabs); addEventListener('pointercancel',dropTabs);
+new ResizeObserver(()=>{ if(!tabGrip) placeTabs(); }).observe(stage); placeTabs();
+/* 색인 탭을 끌어 종류 순서를 바꾼다 */
 let tabDrag=null, tabMoved=false;
-$('#tabs').addEventListener('pointerdown',e=>{ const b=e.target.closest('button'); tabMoved=false; if(!b||b.dataset.t==='all'||e.button>0) return; tabDrag=null; const y0=e.clientY, id=e.pointerId;
-  const mv=v=>{ if(v.pointerId!==id) return; if(!tabDrag){ if(Math.abs(v.clientY-y0)<10) return; tabDrag=b; b.classList.add('drag'); }
-    const others=[...$('#tabs').children].filter(x=>x!==b&&x.dataset.t!=='all'), next=others.find(x=>{ const r=x.getBoundingClientRect(); return v.clientY<r.top+r.height/2; }); if(b.nextElementSibling!==(next||null)) $('#tabs').insertBefore(b,next||null); };
+$('#tabs').addEventListener('pointerdown',e=>{ const b=e.target.closest('button'); tabMoved=false; if(!b||!b.dataset.t||b.dataset.t==='all'||e.button>0) return; tabDrag=null; const lie=app.classList.contains('tabs-h'), at=v=>lie?v.clientX:v.clientY, y0=at(e), id=e.pointerId;
+  const mv=v=>{ if(v.pointerId!==id) return; if(!tabDrag){ if(Math.abs(at(v)-y0)<10) return; tabDrag=b; b.classList.add('drag'); }
+    const others=tabList2().filter(x=>x!==b&&x.dataset.t!=='all'), next=others.find(x=>{ const r=x.getBoundingClientRect(); return at(v)<(lie?r.left+r.width/2:r.top+r.height/2); }); if(b.nextElementSibling!==(next||null)) $('#tabs').insertBefore(b,next||null); };
   const up=v=>{ if(v.pointerId!==id) return; removeEventListener('pointermove',mv); removeEventListener('pointerup',up); removeEventListener('pointercancel',up); if(!tabDrag) return; tabDrag=null; tabMoved=true; setTimeout(()=>tabMoved=false,80);
-    const o=[...$('#tabs').children].map(x=>x.dataset.t).filter(t=>t!=='all'); setGroups(v.type==='pointercancel'?GROUPS.map(g=>g[0]):o); if(v.type!=='pointercancel') toast(`순서를 바꿨습니다: ${GROUPS.map(g=>g[1]).join(', ')}`); };
+    const o=tabList2().map(x=>x.dataset.t).filter(t=>t!=='all'); setGroups(v.type==='pointercancel'?GROUPS.map(g=>g[0]):o); if(v.type!=='pointercancel') toast(`순서를 바꿨습니다: ${GROUPS.map(g=>g[1]).join(', ')}`); };
   addEventListener('pointermove',mv); addEventListener('pointerup',up); addEventListener('pointercancel',up); });
 /* 전체 탭에서 페이지를 길게 눌러 끌면 그 자리로 옮긴다. 짧게 밀면 평소처럼 목록이 움직인다 */
 let drag=null, dragDone=false;
@@ -949,8 +979,8 @@ addEventListener('pointermove',e=>{ const d=drag; if(!d||e.pointerId!==d.id) ret
 addEventListener('pointerup',e=>{ if(drag&&e.pointerId===drag.id) endDrag(true); }); addEventListener('pointercancel',e=>{ if(drag&&e.pointerId===drag.id) endDrag(false); });
 $('#plist').addEventListener('touchmove',e=>{ if(drag&&drag.on&&e.cancelable) e.preventDefault(); },{passive:false});
 function drawTabs(){
-  if(tabDrag) return;
-  $('#tabs').replaceChildren(...tabList().map(([t,n,c])=>{ const b=el('button','',n); b.dataset.t=t; b.style.setProperty('--c',c); b.setAttribute('aria-current',$('#panel').hidden?!!cur&&cur.type===t:ptype===t); b.onclick=()=>{ if(tabMoved){ tabMoved=false; return; } endTyping(); if(!$('#panel').hidden&&ptype===t) closePanel(); else openPanel(t); }; return b; }));
+  if(tabDrag||tabGrip) return; const tg=el('button','tg'); tg.type='button'; tg.title='끌어서 탭 옮기기'; tg.setAttribute('aria-label','탭 옮기기'); tg.innerHTML='<svg><use href="#i-grip"/></svg>';
+  $('#tabs').replaceChildren(tg,...tabList().map(([t,n,c])=>{ const b=el('button','',n); b.dataset.t=t; b.style.setProperty('--c',c); b.setAttribute('aria-current',$('#panel').hidden?!!cur&&cur.type===t:ptype===t); b.onclick=()=>{ if(tabMoved){ tabMoved=false; return; } endTyping(); if(!$('#panel').hidden&&ptype===t) closePanel(); else openPanel(t); }; return b; }));
 }
 function layoutPanel(){ $('#panel').style.top=$('#stage').offsetTop+'px'; }
 async function openPanel(t){ hideMenu(); endDrag(false); ptype=t; picking=null; placing=false; $('#panel').hidden=false; layoutPanel(); drawTabs(); await flush(); drawPanel(); }
@@ -1060,7 +1090,7 @@ $('#starter').onclick=()=>safely(async()=>{
   const now=new Date(), end=new Date(SY+1,1,28), l=[make('year',`${SY}-03-01`),make('year',`${SY}-09-01`)]; for(let m=0;m<14;m++) l.push(make('month',normDate('month',new Date(SY,m,1))));
   const jan=weekStart(new Date(SY,0,1),1), cw=weekStart(now,1); for(let d=cw<jan?cw:jan;d<=end;d=shift(d,7)) l.push(make('week',key(d)));
   for(let i=1;i<=4;i++) l.push(make('note','',{paper:'line',order:i}));
-  await addPages(l); await openPage(l[0].id); toast(`연간, 월간, 주간을 ${SY+1}년 2월까지 만들고 줄노트 4묶음을 넣었습니다. 오른쪽 탭에서 여세요.`,null,null,8000);
+  await addPages(l); await openPage(l[0].id); toast(`연간, 월간, 주간을 ${SY+1}년 2월까지 만들고 줄노트 4묶음을 넣었습니다. 색인 탭에서 여세요.`,null,null,8000);
 });
 
 /* ---------- 메뉴와 대화 상자 ---------- */
@@ -1072,7 +1102,7 @@ $('#more').onclick=e=>{
     if(cur.type==='note') it('제목 바꾸기',rename); it('한 장 앞으로 옮기기',()=>move(-1)); it('한 장 뒤로 옮기기',()=>move(1));
     it('인쇄하기',()=>printPages([cur.id])); it('PDF로 저장',()=>savePdf([cur.id])); it('이미지로 저장',savePng); it('다른 기기로 보내기',()=>sendPages([cur.id])); it('이 페이지 필기 모두 지우기',async()=>{ if(items.length&&await ask('이 페이지의 필기를 모두 지울까요?','페이지는 남습니다. 되돌리기 버튼으로 복구할 수 있습니다.','지우기')){ commit([]); paint(); } }); it('이 페이지 삭제',()=>askRemove([cur.id]),'bad'); m.append(el('hr'));
   }
-  it('화면 넓게 쓰기',()=>setWide(true)); if(bar.float) it('도구 막대 위로 되돌리기',dockTools);
+  it('화면 넓게 쓰기',()=>setWide(true)); if(bar.float) it('도구 막대 위로 되돌리기',dockTools); if(tpos||tabAt.side||tabAt.x!==undefined) it('메뉴 위치 처음대로',()=>{ tpos=null; pref.set('tbar',null); setTabAt({}); dockTools(); });
   it(pref.get('flip',true)?'넘김 효과 끄기':'넘김 효과 켜기',()=>pref.set('flip',!pref.get('flip',true))); it(soundOn()?'넘기는 소리 끄기':'넘기는 소리 켜기',()=>{ pref.set('sound',!soundOn()); if(soundOn()) paperSound(); }); it(syncer().label(),syncer().open); it('백업과 기기 옮기기',openStore); it(newer?'새 버전 적용하기':'새 버전 확인',()=>newer?applyUpdate():checkUpdate(true)); m.hidden=false; m.style.top=$('#stage').getBoundingClientRect().top+6+'px';
 };
 document.addEventListener('pointerdown',e=>{ if(!e.target.closest('#menu,#more')) hideMenu(); });

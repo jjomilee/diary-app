@@ -227,3 +227,30 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:16px 0;font-s
 #tbar.small span{min-width:22px;font-size:14px}
 #tbar:not(.small) button:not(.ok){padding:0 6px;min-width:32px}
 #tbar:not(.small) .sq{min-width:29px;padding:0}
+/* 메뉴 옮기기 */
+.tg{touch-action:none!important;cursor:grab}
+.tg svg{width:18px;height:18px;display:block;margin:auto;pointer-events:none}
+#tbar button.tg{min-width:24px;padding:0;opacity:.75}
+#tabs button.tg,#tabs button.tg[aria-current]{background:none;color:#4b5f6b;width:38px;height:24px;margin:0;padding:0;border-radius:6px;flex:none}
+#tabs{padding-top:4px}
+#tabs .tg svg{transform:rotate(90deg)}
+#app.tabs-l{grid-template:"bar bar" auto "tabs stage" minmax(0,1fr)/var(--tabw) minmax(0,1fr)}
+#app.tabs-l #tabs{align-items:flex-end}
+#app.tabs-l #tabs [data-t]{border-radius:11px 0 0 11px;margin:0 -6px 0 0;padding:0 4px 0 0}
+#app.tabs-l #panel{right:auto;left:calc(var(--tabw) + env(safe-area-inset-left));border-left:0;border-right:4px solid var(--c)}
+#app.tabs-l.wide #panel{left:env(safe-area-inset-left)}
+#app.tabs-l #panel.all{border-right:0}
+#app.tabs-f{--tabw:0px}
+#app.tabs-f #tabs{grid-area:auto;position:absolute;z-index:1;background:var(--bar);border-radius:12px;padding:3px;gap:3px;max-width:calc(100% - 12px)}
+#app.tabs-f #tabs [data-t]{width:38px;height:min(80px,11.5vh);margin:0;padding:0;border-radius:9px}
+#app.tabs-f #tabs [aria-current=true]{outline:3px solid #fff;outline-offset:-4px}
+#app.tabs-f #tabs .tg{color:#fff}
+#app.tabs-h #tabs{flex-direction:row}
+#app.tabs-h #tabs [data-t]{writing-mode:horizontal-tb;letter-spacing:0;width:auto;min-width:50px;height:40px;padding:0 10px}
+#app.tabs-h #tabs .tg{width:24px;height:40px}#app.tabs-h #tabs .tg svg{transform:none}
+#app[data-drop=r]::after,#app[data-drop=l]::after{content:"";position:absolute;top:0;bottom:0;width:8px;background:var(--act);z-index:8}
+#app[data-drop=r]::after{right:0}#app[data-drop=l]::after{left:0}
+@media(max-width:560px){#app.tabs-h #tabs [data-t]{min-width:0;padding:0 9px}}
+@media(max-height:520px) and (orientation:landscape){#tabs{padding-top:2px}#tabs [data-t]{height:12vh}#tabs button.tg{height:20px}#app.tabs-f:not(.tabs-h) #tabs [data-t]{height:10.8vh}}
+#tbar,#tbar button{touch-action:none}
+@media(max-width:380px){#tbar.small button{padding:0 3px;min-width:27px}#tbar.small .ok{padding:0 7px}#tbar.small span{min-width:20px}}
