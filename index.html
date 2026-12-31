@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<!-- 이 줄이 외부 서버로의 전송을 브라우저 차원에서 막습니다. 지우지 마세요. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
-<meta name="referrer" content="no-referrer">
+<!-- 이 줄이 기기 동기화에 쓰는 구글 주소 말고는 외부로의 전송을 브라우저 차원에서 막습니다. 지우지 마세요. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://apis.google.com; frame-src https://my-diary-f6375.firebaseapp.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#24394a">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -149,13 +149,22 @@
 
 <dialog id="dstore">
   <h2>백업과 기기 옮기기</h2>
-  <p>필기와 페이지는 이 기기의 브라우저 안에만 저장됩니다. 깃허브나 다른 서버로 보내지 않습니다.</p>
+  <p>필기와 페이지는 이 기기의 브라우저 안에 저장됩니다. 메뉴의 기기 동기화를 켜면 본인의 Firebase에도 저장됩니다. 깃허브로는 보내지 않습니다.</p>
   <dl><dt>페이지</dt><dd id="s-pages"></dd><dt>사용 용량</dt><dd id="s-size"></dd><dt>자동 삭제 방지</dt><dd id="s-persist"></dd><dt>마지막 백업</dt><dd id="s-last"></dd></dl>
   <p>브라우저의 사이트 데이터를 지우거나 앱을 삭제하면 필기도 사라집니다. 가끔 백업 파일을 만들어 두세요.</p>
   <p>다른 기기에서 쓰려면 여기서 만든 백업 파일을 그 기기로 옮긴 뒤 '백업 불러오기'로 여세요. 파일은 암호화되지 않으니 보관에 주의하세요.</p>
   <div class="acts wrap"><button class="tb" id="b-import">백업 불러오기</button><button class="tb solid" id="b-export">백업 파일 만들기</button><button class="tb" data-close>닫기</button></div>
   <input type="file" id="b-file" accept=".json,application/json" hidden>
 </dialog>
+<dialog id="dsync">
+  <h2>기기 동기화</h2>
+  <p>같은 구글 계정으로 로그인한 기기끼리 다이어리를 맞춥니다. 필기는 기기에 먼저 저장되므로 인터넷이 없어도 쓸 수 있고, 연결되면 자동으로 맞춰집니다.</p>
+  <dl><dt>상태</dt><dd id="y-state"></dd><dt>계정</dt><dd id="y-who"></dd><dt>마지막 동기화</dt><dd id="y-when"></dd></dl>
+  <p id="y-first">처음 켜기 전에 백업 파일을 만들어 두세요. <button type="button" class="tb" id="y-backup">백업하러 가기</button></p>
+  <p id="y-msg" role="status"></p>
+  <div class="acts wrap"><button class="tb" id="y-out" hidden>로그아웃</button><button class="tb" id="y-now" hidden>지금 동기화</button><button class="tb solid" id="y-in">구글로 로그인</button><button class="tb" data-close>닫기</button></div>
+</dialog>
 <script src="app.js"></script>
+<script src="sync.js"></script>
 </body>
 </html>
