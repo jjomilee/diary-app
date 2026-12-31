@@ -9,22 +9,25 @@
       필기가 없는 페이지는 앱을 열 때 upgrade()가 새 속지로 바꾸고, 필기가 있는 페이지는 쓰던 속지 그대로 둔다.
    5. 새 노트 속지는 PAPERS에 한 항목만 추가하면 '페이지 추가'에 자동으로 나온다. 기존 이름표(line, grid …)는 지우지 않는다.
    6. 나중에 서버 동기화를 붙일 때는 페이지의 id와 updated(마지막 수정 시각)를 기준으로 합친다. 삭제 기록은 아직 없으므로 그때 추가한다. */
-const VERSION = '7';
-const CHANGES = '페이지 순서를 마음대로 바꿀 수 있습니다. 색인 탭을 끌거나, 전체 탭에서 페이지를 길게 눌러 끌어 보세요.';
+const VERSION = '9';
+const CHANGES = '세로 화면에서 한 쪽씩 종이처럼 넘어가고, 화면을 돌려도 보던 쪽이 유지됩니다.';
 const LAYOUT = 3; // 1: 첫 버전, 2: 종이 다이어리 형식, 3: 노트와 일간도 두 쪽 펼침
 const $ = s => document.querySelector(s);
 let W = 1000; const H = 1414; // W는 펼침면(연간, 월간, 주간)에서 2000
 const FONT = '-apple-system,"Apple SD Gothic Neo","Pretendard","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",sans-serif';
 const WD = ['일','월','화','수','목','금','토'];
 const GROUPS = [['year','연간','#34548a'],['month','월간','#23786a'],['week','주간','#9a6a10'],['day','일간','#b04a3c'],['note','노트','#6a5796']];
-// 노트 속지 목록. draw에 넘어오는 값: line(x1,y1,x2,y2,굵기,색), text(글,x,y,크기,색,굵기), dots(x0,y0,x1,y1,간격), check(x,y,크기), t=제목, M·R=왼쪽·오른쪽 끝, B=아래 끝
+// 노트 속지 목록. draw에 넘어오는 값: line(x1,y1,x2,y2,굵기,색), text(글,x,y,크기,색,굵기), dots(x0,y0,x1,y1,간격), check(x,y,크기), t=제목, side=0 왼쪽 쪽·1 오른쪽 쪽, M·R=왼쪽·오른쪽 끝, B=아래 끝
 const PAPERS = {
   line:{name:'줄노트',draw({line,M,R,B}){ line(M,104,R,104,2,'#9db3c0'); for(let y=148;y<=B;y+=42) line(M,y,R,y); }}, // 첫 버전 모양. 지금 줄노트는 drawBook에서 그린다
   grid:{name:'모눈노트',draw({line,t,M,R,B}){ const g=28, x1=M+Math.floor((R-M)/g)*g, y0=t?112:M, y1=y0+Math.floor((B-y0)/g)*g; for(let x=M;x<=x1;x+=g) line(x,y0,x,y1,.8); for(let y=y0;y<=y1;y+=g) line(M,y,x1,y,.8); }},
   dot:{name:'점노트',draw({dots,t,M,R,B}){ dots(M,t?120:M,R,B,28); }},
   blank:{name:'빈 노트',draw(){}},
   cornell:{name:'코넬노트',draw({line,text,M,R,B}){ line(M,104,R,104,2,'#9db3c0'); line(290,104,290,1130,2,'#d98f86'); line(M,1130,R,1130,2,'#9db3c0'); for(let y=146;y<1125;y+=42) line(306,y,R,y); text('핵심',M,136,18,SOFT,600); text('요약',M,1162,18,SOFT,600); for(let y=1212;y<=B;y+=42) line(M,y,R,y); }},
-  todo:{name:'할 일',draw({line,check,M,R,B}){ line(M,104,R,104,2,'#9db3c0'); for(let y=104;y+48<=B;y+=48){ check(M+4,y+14,20); line(M+42,y+48,R,y+48); } }}
+  todo:{name:'할 일',draw({line,check,M,R,B}){ line(M,104,R,104,2,'#9db3c0'); for(let y=104;y+48<=B;y+=48){ check(M+4,y+14,20); line(M+42,y+48,R,y+48); } }},
+  todomemo:{name:'할 일과 메모',draw({line,text,dots,check,side,M,R,B}){ // 왼쪽 할 일, 오른쪽 메모
+    line(M,104,R,104,2,'#9db3c0'); text(side?'메모':'할 일',M,142,22,INK,700);
+    if(side) dots(M,176,R,B,28); else for(let y=156;y+48<=B;y+=48){ check(M+4,y+14,20); line(M+42,y+48,R,y+48); } }}
 };
 const paperName = k => PAPERS[k]?PAPERS[k].name:'노트';
 const EN = ['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER'];
@@ -237,7 +240,7 @@ function drawTemplate(c,p,out){
     const check=(x,y,z)=>{ c.strokeStyle='#8fa3b0'; c.lineWidth=1.5; c.strokeRect(x,y,z,z); };
     for(const side of spread(p)?[0,1]:[0]){ // 두 쪽에 같은 속지를 그리고 제목은 왼쪽에만 쓴다
       const t=p.title||''; c.save(); c.translate(side*1000,0); if(t&&!side) text(t,M,84,30,INK,700);
-      if(PAPERS[p.paper]) PAPERS[p.paper].draw({line,text,dots,check,t,M,R,B}); // 모르는 속지면 빈 종이로 보여 필기는 지킨다
+      if(PAPERS[p.paper]) PAPERS[p.paper].draw({line,text,dots,check,t,side,M,R,B}); // 모르는 속지면 빈 종이로 보여 필기는 지킨다
       c.restore();
     }
   }
@@ -377,7 +380,7 @@ function drawNo(c,p){
   if(spread(p)){ c.textAlign='left'; c.fillText(n,60,1398); c.textAlign='right'; c.fillText(n+1,1940,1398); }
   else { c.textAlign=n%2?'left':'right'; c.fillText(n,n%2?44:956,1400); }
 }
-function drawPage(c,p,its,s){ c.setTransform(s,0,0,s,0,0); bold=s<.35?2.6:1; drawTemplate(c,p); drawNo(c,p); bold=1; its.forEach(i=>drawItem(c,i)); }
+function drawPage(c,p,its,s,ox=0){ c.setTransform(s,0,0,s,-ox*s,0); bold=s<.35?2.6:1; drawTemplate(c,p); drawNo(c,p); bold=1; its.forEach(i=>drawItem(c,i)); }
 
 /* ---------- 화면 ---------- */
 const stage=$('#stage'), base=$('#base'), live=$('#live'), bc=base.getContext('2d'), lc=live.getContext('2d');
@@ -386,14 +389,18 @@ const xf = c => c.setTransform(DPR*view.s,0,0,DPR*view.s,DPR*view.x,DPR*view.y);
 // 세로 화면처럼 펼침면을 한 쪽씩 보는 중인지
 const oneSide = () => !!cur&&W>1000&&view.s>=halfFit()*.97&&view.s<=halfFit()*1.03;
 const rightX = () => SW-W*view.s-12;
+const sideOf = () => W>1000&&view.x<(12+rightX())/2?1:0; // 0 왼쪽 쪽, 1 오른쪽 쪽
+let lastSide=0; // 마지막으로 보거나 쓴 쪽. 가로에서 세로로 돌리면 이 쪽을 연다
 let hasP=false, hasN=false;
 function syncNav(){ const o=oneSide(); $('#prev').disabled=!hasP&&!(o&&view.x<0); $('#next').disabled=!hasN&&!(o&&view.x>rightX()+12); }
 function render(){
   raf=0; syncNav(); bc.setTransform(1,0,0,1,0,0); bc.clearRect(0,0,base.width,base.height);
   if(!cur) return;
   xf(bc); bc.save();
-  bc.fillStyle='#aebbc2'; bc.fillRect(-1/view.s,-1/view.s,W+2/view.s,H+2/view.s);
-  bc.beginPath(); bc.rect(0,0,W,H); bc.clip();
+  // 한 쪽씩 볼 때는 옆쪽이 화면 가장자리로 비치지 않게 그 쪽만 그린다
+  const half=oneSide()&&(Math.abs(view.x-12)<1||Math.abs(view.x-rightX())<1), hx=half?sideOf()*1000:0, hw=half?1000:W;
+  bc.fillStyle='#aebbc2'; bc.fillRect(hx-1/view.s,-1/view.s,hw+2/view.s,H+2/view.s);
+  bc.beginPath(); bc.rect(hx,0,hw,H); bc.clip();
   hits=[]; drawTemplate(bc,cur,hits); drawNo(bc,cur);
   const x0=-view.x/view.s,y0=-view.y/view.s,x1=x0+SW/view.s,y1=y0+SH/view.s;
   for(const it of items){ if(it===editing) continue; const b=info(it).b; if(b[2]<x0||b[0]>x1||b[3]<y0||b[1]>y1) continue; drawItem(bc,it); }
@@ -409,12 +416,12 @@ function clamp(){
 const halfFit = () => Math.min((SW-24)/1000,1.6);
 const fitKey = () => (W>1000?'s':'p')+(SH>SW?'t':'l');
 const fitNow = () => fitModes[fitKey()]||(fitKey()==='st'?'width':'page');
-function fit(){ fitView(); paint(); }
+function fit(){ fitView(lastSide===1); paint(); }
 function fitView(end){ // end: 크게 보기에서 오른쪽 쪽부터 보여 준다
   const page=fitNow()==='page', s1=halfFit(); view.s=page?(SW>SH&&SH<520?(SW-24)/W:Math.min((SW-24)/W,(SH-20)/H)):s1; // 휴대폰 가로 화면은 높이가 낮아 폭에 맞추고 위아래로 민다
   view.y=8; view.x=12;
   // 이번 주를 반쪽으로 크게 볼 때는 오늘이 있는 쪽을 연다
-  if(!page&&cur&&spread(cur)&&cur.type==='week'){ const n=Math.round((parse(key(new Date()))-parse(cur.date))/864e5); if(n>=3&&n<7) view.x=-1e5; }
+  if(end===undefined&&!page&&cur&&spread(cur)&&cur.type==='week'){ const n=Math.round((parse(key(new Date()))-parse(cur.date))/864e5); if(n>=3&&n<7) view.x=-1e5; }
   if(end) view.x=-1e5;
   clamp();
 }
@@ -425,6 +432,7 @@ new ResizeObserver(() => {
 }).observe(stage);
 function resize(w,h){
   if(fl) endFlip();
+  cancelAnimationFrame(glideR); fingers.clear(); if(act&&act.kind==='pan') act=null; // 돌리는 동안 닿아 있던 손가락 기록이 남지 않게
   SW=w; SH=h; DPR=Math.min(3,window.devicePixelRatio||1);
   for(const c of [base,live]){ c.width=Math.round(w*DPR); c.height=Math.round(h*DPR); }
   fit(); render(); layoutPanel();
@@ -458,7 +466,7 @@ function showPage(p,its,end){
   const list=p?inGroup('all'):[], i=list.indexOf(p); // 종류가 달라도 한 권처럼 이어서 넘긴다
   $('#title').textContent=p?titleOf(p):'다이어리'; hasP=i>0; hasN=i>=0&&i<list.length-1;
   $('#empty').hidden=!!p; stage.dataset.tool=T.tool;
-  syncUndo(); drawTabs(); fitView(end); paint(); clearLive();
+  syncUndo(); drawTabs(); fitView(end); lastSide=oneSide()?sideOf():0; paint(); clearLive();
   near.clear(); const tok=openTok; for(const q of [list[i-1],list[i+1]]) if(q&&i>=0) getInk(q.id).then(x=>{ if(tok===openTok&&cur===p) near.set(q.id,x); }).catch(()=>{});
 }
 
@@ -468,20 +476,25 @@ const near=new Map(), flipC=$('#flip'), fc=flipC.getContext('2d');
 let fl=null, glideR=0;
 const flipOn=()=>pref.get('flip',true)&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
 function neighbor(n){ const l=inGroup('all'); return l[l.indexOf(cur)+n]; }
+// 한 쪽씩 볼 때는 펼침면 안에서도 왼쪽 쪽 → 오른쪽 쪽으로 한 장씩 넘긴다
+const inside2=n=>oneSide()&&sideOf()===(n>0?0:1);
+const canTurn=n=>inside2(n)||!!neighbor(n);
 function beginFlip(n,v0){
-  const p=neighbor(n), its=p&&near.get(p.id); if(!its||widthOf(p)!==W||!flipOn()) return false;
+  if(!flipOn()) return false;
+  const one=oneSide(), solo=one||W===1000, same=inside2(n), h0=one?sideOf():0, p=same?cur:neighbor(n), its=same?items:p&&near.get(p.id); if(!its) return false;
+  const h1=same?1-h0:n<0&&widthOf(p)>1000?1:0, c0=cur, W0=W, keep=view; cur=p; W=widthOf(p); view={s:1,x:0,y:0}; fitView(h1===1); const v1=view, one1=oneSide(), W1=W; cur=c0; W=W0; view=keep;
+  if(solo?!(one1||W1===1000):one1||W1!==W) return false; // 보는 방식이 서로 다르면 효과 없이 연다
   endTyping(); flush(); cancelAnimationFrame(glideR);
-  const c0=cur, keep=view; cur=p; view={s:1,x:0,y:0}; fitView(n<0); const v1=view; cur=c0; view=keep;
-  const q=Math.min(Math.max(v0.s,v1.s)*DPR,2400/W), img=(pg,it)=>{ const c=document.createElement('canvas'); c.width=Math.round(W*q); c.height=Math.round(H*q); drawPage(c.getContext('2d'),pg,it,q); return c; };
-  const a=img(cur,items), b=img(p,its);
-  fl={n,p,its,v0:{...v0},v1,q,A:n>0?a:b,B:n>0?b:a,book:spread(p)&&spread(cur),t:0,raf:0};
+  const w=solo?1000:W, q=Math.min(Math.max(v0.s,v1.s)*DPR,solo?2:2400/W), img=(pg,it,h)=>{ const c=document.createElement('canvas'); c.width=Math.round(w*q); c.height=Math.round(H*q); drawPage(c.getContext('2d'),pg,it,q,h*1000); return c; };
+  const a=img(cur,items,h0), b=img(p,its,h1), cam=(v,h)=>({s:v.s,x:v.x+h*1000*v.s,y:v.y});
+  fl={n,p,its,same,h1,view1:v1,v0:cam(v0,h0),v1:cam(v1,h1),w,q,A:n>0?a:b,B:n>0?b:a,book:!solo,t:0,raf:0};
   if(flipC.width!==base.width||flipC.height!==base.height){ flipC.width=base.width; flipC.height=base.height; }
   drawFlip(0); flipC.hidden=false; base.style.visibility=live.style.visibility='hidden'; return true;
 }
 function drawFlip(t){
   fl.t=t; const {A,B,q,book,v0,v1}=fl, u=fl.n>0?t:1-t, e=t*t*(3-2*t), s=v0.s+(v1.s-v0.s)*e, vx=v0.x+(v1.x-v0.x)*e, vy=v0.y+(v1.y-v0.y)*e;
   const c=fc, hx=vx+(book?1000:0)*s, L=1000*s, HH=H*s, cy=SH/2, cx=SW/2, D=Math.max(SW,SH)*1.9;
-  c.setTransform(DPR,0,0,DPR,0,0); c.clearRect(0,0,SW,SH); c.fillStyle='#aebbc2'; c.fillRect(vx-1,vy-1,W*s+2,HH+2);
+  c.setTransform(DPR,0,0,DPR,0,0); c.clearRect(0,0,SW,SH); c.fillStyle='#aebbc2'; c.fillRect(vx-1,vy-1,fl.w*s+2,HH+2);
   const flat=(im,x0,w)=>c.drawImage(im,x0*q,0,w*q,H*q,vx+x0*s,vy,w*s,HH);
   if(book){ flat(A,0,1000); flat(B,1000,1000); } else flat(B,0,1000);
   // 떠 있는 종이가 아래 면에 드리우는 옅은 그늘
@@ -507,12 +520,12 @@ function runFlip(to,soft){ // to: 1이면 넘기고 0이면 제자리
   f.raf=requestAnimationFrame(go);
 }
 function hideFlip(){ cancelAnimationFrame(fl.raf); fl=null; render(); flipC.hidden=true; base.style.visibility=live.style.visibility=''; }
-function endFlip(){ const f=fl; if(!f) return; if(f.to===1){ openTok++; showPage(f.p,f.its,f.n<0); } hideFlip(); }
+function endFlip(){ const f=fl; if(!f) return; if(f.to===1){ if(f.same){ view={...f.view1}; lastSide=f.h1; } else { openTok++; showPage(f.p,f.its,f.h1===1); } } hideFlip(); }
 function dropFlip(){ if(fl) hideFlip(); }
 function glide(x){ const a=view.x, t0=performance.now(), go=n=>{ const k=Math.min(1,Math.max(0,(n-t0)/260)); view.x=a+(x-a)*(1-(1-k)**3); clamp(); render(); if(k<1) glideR=requestAnimationFrame(go); }; cancelAnimationFrame(glideR); glideR=requestAnimationFrame(go); }
 async function turn(n){
   if(!cur) return; if(fl) endFlip();
-  if(oneSide()){ const end=rightX(); if(n>0&&view.x>end+12) return glide(end); if(n<0&&view.x<0) return glide(12); } // 한 쪽씩 볼 때는 옆쪽부터
+  if(inside2(n)){ if(beginFlip(n,view)) runFlip(1); else { lastSide=n>0?1:0; glide(n>0?rightX():12); } return; }
   const p=neighbor(n), c0=cur; if(!p) return;
   if(!near.has(p.id)&&flipOn()){ const x=await getInk(p.id); if(cur!==c0||fl) return; near.set(p.id,x); }
   if(beginFlip(n,view)) runFlip(1); else openPage(p.id,n<0);
@@ -585,7 +598,7 @@ const toPage=(e,r)=>[(e.clientX-r.left-view.x)/view.s,(e.clientY-r.top-view.y)/v
 const rd=v=>Math.round(v*10)/10;
 function cancelGesture(){ stopHold(); ring.hidden=true; if(act&&act.kind==='erase'&&act.changed){ items=act.before; paint(); } act=null; fingers.clear(); clearLive(); }
 
-function startPan(){ const f=[...fingers.values()], r=rect(); act={kind:'pan',v:{...view},f0:f.map(a=>({x:a.x-r.left,y:a.y-r.top})),n:f.length,max:Math.max(f.length,act&&act.max||0),t:act&&act.t||Date.now(),moved:act&&act.moved||0,edge:W*view.s<=SW+2?3:view.s<=halfFit()*1.03?(view.x>=11?1:0)|(view.x<=SW-W*view.s-11?2:0):0}; }
+function startPan(){ const f=[...fingers.values()], r=rect(); act={kind:'pan',v:{...view},f0:f.map(a=>({x:a.x-r.left,y:a.y-r.top})),n:f.length,max:Math.max(f.length,act&&act.max||0),t:act&&act.t||Date.now(),moved:act&&act.moved||0,one:oneSide(),edge:W*view.s<=SW+2||oneSide()?3:0}; }
 
 stage.addEventListener('pointerdown',e=>{
   if(!cur||e.target.closest('#empty')||e.target.id==='typing') return;
@@ -608,7 +621,7 @@ stage.addEventListener('pointerdown',e=>{
   } else if(act&&act.kind==='pan'){ view={...act.v}; fingers.clear(); act=null; paint(); }
   else if(act) return;
   capture(e);
-  const r=rect(), [x,y]=toPage(e,r), tool=(e.buttons&32)?'erase':T.tool; if(tool!=='hand'&&e.pointerType!=='mouse') armHold(e);
+  const r=rect(), [x,y]=toPage(e,r); if(W>1000) lastSide=x>1000?1:0; const tool=(e.buttons&32)?'erase':T.tool; if(tool!=='hand'&&e.pointerType!=='mouse') armHold(e);
   if(tool==='hand'){ fingers.set(e.pointerId,{x:e.clientX,y:e.clientY}); act=null; startPan(); act.id=e.pointerId; return; }
   if(tool==='text'){ act={kind:'text',id:e.pointerId,pen,x,y,it:items.slice().reverse().find(i=>i.t==='text'&&inside(i,x,y)),dx:0,dy:0}; return; }
   if(tool==='erase'){ act={kind:'erase',id:e.pointerId,pen,before:items,x,y,changed:false}; eraseTo(x,y); return; }
@@ -628,9 +641,9 @@ stage.addEventListener('pointermove',e=>{
     const r=rect(), now=[...fingers.values()].map(a=>({x:a.x-r.left,y:a.y-r.top})), o=act.f0; view={...act.v};
     if(now.length>1){ const d=(a)=>Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)||1, m0={x:(o[0].x+o[1].x)/2,y:(o[0].y+o[1].y)/2}, m1={x:(now[0].x+now[1].x)/2,y:(now[0].y+now[1].y)/2}; zoomAt(m0.x,m0.y,d(now)/d(o)); view.x+=m1.x-m0.x; view.y+=m1.y-m0.y; act.moved=99; }
     else { const dx=now[0].x-o[0].x, dy=now[0].y-o[0].y; act.dx=dx; act.dy=dy; act.moved=Math.max(act.moved,Math.hypot(dx,dy));
-      if(!act.flip&&act.max===1&&Math.abs(dx)>16&&Math.abs(dx)>1.6*Math.abs(dy)&&act.edge&(dx<0?2:1)&&neighbor(dx<0?1:-1)&&beginFlip(dx<0?1:-1,act.v)){ act.flip=true; fl.drag=true; }
+      if(!act.flip&&act.max===1&&Math.abs(dx)>16&&Math.abs(dx)>1.6*Math.abs(dy)&&act.edge&(dx<0?2:1)&&canTurn(dx<0?1:-1)&&beginFlip(dx<0?1:-1,act.v)){ act.flip=true; fl.drag=true; }
       if(act.flip&&fl){ const d=Math.max(0,-dx*fl.n-16), w=Math.min(SW*.75,(fl.book?1.7:1.1)*1000*act.v.s); act.vel=(act.vel||0)*.6+(d-(act.d||0))/Math.max(1,e.timeStamp-(act.ts||e.timeStamp-16))*.4; act.d=d; act.ts=e.timeStamp; view={...act.v}; const t=Math.min(.97,d/w); cancelAnimationFrame(fl.raf); fl.raf=requestAnimationFrame(()=>{ if(fl&&fl.drag) drawFlip(t); }); return; }
-      view.x+=dx; view.y+=dy; }
+      if(!act.one) view.x+=dx; view.y+=dy; }
     clamp(); paint(); return;
   }
   if(e.pointerId!==act.id) return;
@@ -659,7 +672,7 @@ function up(e){
     if(e.type==='pointercancel') return;
     if(a.max===1&&a.moved<9&&Date.now()-a.t<450){ tap(e); return; }
     if(a.max===1&&Math.abs(a.dx||0)>90&&Math.abs(a.dx)>2*Math.abs(a.dy||0)&&a.edge&(a.dx<0?2:1)) turn(a.dx<0?1:-1);
-    else if(oneSide()&&a.max===1){ const dx=a.dx||0, side=Math.abs(dx)>1.2*Math.abs(a.dy||0)&&Math.abs(dx)>40?dx<0:view.x<(12+rightX())/2; glide(side?rightX():12); } // 한 쪽에 딱 맞춰 멈춘다
+    else if(oneSide()){ lastSide=sideOf(); const x=lastSide?rightX():12; if(Math.abs(view.x-x)>1) glide(x); } // 두 손가락으로 움직인 뒤에도 한 쪽에 맞춘다
     return;
   }
   fingers.delete(e.pointerId);
