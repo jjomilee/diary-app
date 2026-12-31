@@ -1,5 +1,5 @@
 // 앱 파일(코드)만 보관해 오프라인에서도 열리게 합니다. 필기 데이터는 다루지 않습니다.
-const NAME='my-paper-diary-v9', FILES=['./','index.html','style.css','app.js','sync.js','firebase-sdk.js','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
+const NAME='my-paper-diary-v10', FILES=['./','index.html','style.css','app.js','sync.js','firebase-sdk.js','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(NAME).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n.startsWith('my-paper-diary-')&&n!==NAME).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

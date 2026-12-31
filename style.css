@@ -254,3 +254,4 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:16px 0;font-s
 @media(max-height:520px) and (orientation:landscape){#tabs{padding-top:2px}#tabs [data-t]{height:12vh}#tabs button.tg{height:20px}#app.tabs-f:not(.tabs-h) #tabs [data-t]{height:10.8vh}}
 #tbar,#tbar button{touch-action:none}
 @media(max-width:380px){#tbar.small button{padding:0 3px;min-width:27px}#tbar.small .ok{padding:0 7px}#tbar.small span{min-width:20px}}
+#typing{touch-action:none}

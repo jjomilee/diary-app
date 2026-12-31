@@ -10,8 +10,8 @@
    5. 새 노트 속지는 PAPERS에 한 항목만 추가하면 '페이지 추가'에 자동으로 나온다. 기존 이름표(line, grid …)는 지우지 않는다.
    6. 페이지를 지우는 코드를 새로 만들면 syncer().removed(ids)를 불러야 다른 기기에서도 지워진다. 페이지나 필기를 바꾼 뒤에는 tell()을 부른다.
    7. 페이지에 새 필드를 추가하면 cleanPage에도, 획에 추가하면 cleanItem과 sync.js의 fp에도 넣어야 다른 기기로 전해진다. */
-const VERSION = '14';
-const CHANGES = '글자 메뉴와 색인 탭도 점 여섯 개 손잡이를 끌어 원하는 자리로 옮길 수 있습니다. 글상자를 옮기는 점은 가운데 위에 있습니다.';
+const VERSION = '15';
+const CHANGES = '글자를 쓰는 중에도 종이를 끌어 화면을 옮기고 두 손가락으로 확대할 수 있습니다.';
 const LAYOUT = 3; // 1: 첫 버전, 2: 종이 다이어리 형식, 3: 노트와 일간도 두 쪽 펼침
 const $ = s => document.querySelector(s);
 let W = 1000; const H = 1414; // W는 펼침면(연간, 월간, 주간)에서 2000
@@ -647,13 +647,35 @@ function cancelGesture(){ stopHold(); ring.hidden=true; if(act&&act.kind==='eras
 
 function startPan(){ const f=[...fingers.values()], r=rect(); act={kind:'pan',v:{...view},f0:f.map(a=>({x:a.x-r.left,y:a.y-r.top})),n:f.length,max:Math.max(f.length,act&&act.max||0),t:act&&act.t||Date.now(),moved:act&&act.moved||0,one:oneSide(),edge:W*view.s<=SW+2||oneSide()?3:0}; }
 
+/* 글자를 쓰는 동안의 화면 이동. 한 손가락(펜, 마우스)으로 끌면 옮기고, 두 손가락으로 확대한다. 짧게 누르면 입력을 마친다 */
+let tp=null, roam=false; // roam: 사용자가 화면을 옮겨 둔 상태. 다시 쓰기 시작할 때까지 쓰는 줄을 따라가지 않는다
+function tpBase(){ const r=rect(); tp.v={...view}; tp.f0=[...tp.f.values()].map(a=>({x:a.x-r.left,y:a.y-r.top})); }
+function roamed(zoom){ roam=true; typingAt.roam=true; if(zoom) typingAt.zoom=true; const w=W*view.s, h=H*view.s, k=120; view.x=Math.max(k-w,Math.min(SW-k,view.x)); view.y=Math.max(k-h,Math.min(seenBottom()-k,view.y)); paint(); placeTyping(); }
 stage.addEventListener('pointerdown',e=>{
-  if(!cur||e.target.closest('#empty,#tframe')||e.target.id==='typing') return;
+  if(!typingAt||e.target.closest('#tframe')) return; const onText=e.target.id==='typing', t=e.pointerType==='touch'; if(onText&&!t||e.button>0) return;
+  if(e.pointerType==='pen') lastPen=Date.now(); else if(t&&Date.now()-lastPen<500) return; if(tp&&!t) return;
+  if(!onText){ e.preventDefault(); keepAt=Date.now(); } hideMenu();
+  if(!tp) tp={f:new Map(),t:Date.now(),moved:0,max:0,onText}; tp.f.set(e.pointerId,{x:e.clientX,y:e.clientY}); tp.max=Math.max(tp.max,tp.f.size); tpBase(); if(!onText) capture(e);
+});
+stage.addEventListener('pointermove',e=>{
+  const f=tp&&tp.f.get(e.pointerId); if(!f) return; if(!typingAt){ tp=null; return; } f.x=e.clientX; f.y=e.clientY; const r=rect(), now=[...tp.f.values()].map(a=>({x:a.x-r.left,y:a.y-r.top})), o=tp.f0, two=now.length>1;
+  if(!tp.on){ tp.moved=Math.max(tp.moved,Math.hypot(now[0].x-o[0].x,now[0].y-o[0].y)); if(!two&&tp.moved<9) return; if(tp.onText&&!two&&Date.now()-tp.t>350){ tp=null; return; } tp.on=true; capture(e); } // 글자 위에서 길게 누르면 평소처럼 글자를 고른다
+  keepAt=Date.now(); view={...tp.v};
+  if(two){ const d=a=>Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)||1, mx=a=>(a[0].x+a[1].x)/2, my=a=>(a[0].y+a[1].y)/2; zoomAt(mx(o),my(o),d(now)/d(o)); view.x+=mx(now)-mx(o); view.y+=my(now)-my(o); }
+  else { view.x+=now[0].x-o[0].x; view.y+=now[0].y-o[0].y; }
+  roamed(two);
+});
+for(const n of ['pointerup','pointercancel']) stage.addEventListener(n,e=>{
+  const a=tp; if(!a||!a.f.delete(e.pointerId)) return; if(e.pointerType==='pen') lastPen=Date.now(); if(a.f.size){ a.on=true; tpBase(); return; } tp=null; if(!typingAt) return;
+  if(n==='pointerup'&&!a.on&&a.max===1&&!a.onText) endTyping(); else if(!a.onText||a.on){ keepAt=Date.now(); if(document.activeElement!==ta) ta.focus({preventScroll:true}); }
+});
+
+stage.addEventListener('pointerdown',e=>{
+  if(!cur||typingAt||e.target.closest('#empty,#tframe')||e.target.id==='typing') return;
   cancelAnimationFrame(glideR); stopHold(); if(!ring.hidden&&!(act&&act.kind==='ring')){ ring.hidden=true; if(e.pointerType!=='touch'){ e.preventDefault(); return; } }
   if(e.pointerType==='mouse'&&e.button===2){ e.preventDefault(); openRing(e.clientX,e.clientY); return; }
   if(fl){ if(fl.drag){ if(e.pointerType==='touch'&&Date.now()-lastPen<500) return; dropFlip(); if(act) act.flip=false; } else endFlip(); }
   if(!$('#panel').hidden) closePanel(); hideMenu();
-  if(!$('#typing').hidden){ e.preventDefault(); endTyping(); return; }
   if(e.button>0&&!(e.buttons&32)&&e.pointerType!=='pen') return;
   e.preventDefault();
   const touchP=e.pointerType==='touch', pen=e.pointerType==='pen';
@@ -742,7 +764,7 @@ stage.addEventListener('pointerup',up); stage.addEventListener('pointercancel',u
 // iPad 사파리가 펜 입력을 스크롤이나 확대로 가로채지 않게 한다.
 for(const n of ['touchstart','touchmove']) stage.addEventListener(n,e=>{ if(e.target===base) e.preventDefault(); },{passive:false});
 for(const n of ['gesturestart','contextmenu','dblclick']) document.addEventListener(n,e=>{ if(!e.target.closest('input,textarea')) e.preventDefault(); });
-stage.addEventListener('wheel',e=>{ if(!cur) return; e.preventDefault(); endTyping(); const r=rect(); if(e.ctrlKey||e.metaKey) zoomAt(e.clientX-r.left,e.clientY-r.top,Math.exp(-e.deltaY*.006)); else { view.x-=e.deltaX; view.y-=e.deltaY; } clamp(); paint(); },{passive:false});
+stage.addEventListener('wheel',e=>{ if(!cur) return; e.preventDefault(); const r=rect(), z=e.ctrlKey||e.metaKey; if(z) zoomAt(e.clientX-r.left,e.clientY-r.top,Math.exp(-e.deltaY*.006)); else { view.x-=e.deltaX; view.y-=e.deltaY; } if(typingAt) return roamed(z); clamp(); paint(); },{passive:false});
 function tap(e){ const [x,y]=toPage(e,rect()); const h=hits.find(h=>x>=h.x&&x<=h.x+h.w&&y>=h.y&&y<=h.y+h.h); if(h) h.type==='day'&&cur.type!=='week'?goDay(h.date):goDate(h.type,h.date); }
 
 /* 펜촉 둘레 도구: 펜을 한곳에 잠깐 대고 있으면 펼쳐진다 (웹에서는 애플펜슬의 쥐기·두 번 탭 신호를 받을 수 없다) */
@@ -797,7 +819,7 @@ function tapCheck(x,y){
 }
 function type(it,x,y){
   const S=T.text, o=it?{...it}:{t:'text',c:S.c,w:S.w,x:rd(Math.max(20,Math.min(W-90,x))),y:rd(Math.max(0,y-S.w*.7)),m:W>1000&&x<1000?970:W-30,text:''}; if(!it) for(const k of ['b','ff']) if(S[k]) o[k]=S[k];
-  typingAt={it,o}; editing=it||null; viewWas={...view};
+  typingAt={it,o}; editing=it||null; viewWas={...view}; roam=false;
   if(o.w*view.s<15){ // 휴대폰처럼 글자가 아주 작게 보이면 쓰는 동안만 크게 본다
     const s=Math.min(6,16/o.w); view={s,x:Math.max(Math.min(16,SW-60-W*s),Math.min(16,16-(o.x-30)*s)),y:SH*.3-o.y*s};
   }
@@ -816,13 +838,17 @@ function placeTyping(){
     bx=small?0:Math.max(8,Math.min(ar.width-bw-8,tpos.x*ar.width)); by=Math.max(oy+4,Math.min(oy+vb-bh-4,tpos.y*ar.height)); const t=by-oy, L=ox+view.x+o.x*s;
     if(end>vb-12) d=vb-12-end; if(L<bx+bw&&L+boxW(o)*s>bx&&end+d>t-14&&end+d-lh<t+bh+30) d=(t>2*lh+24?t-14:t+bh+30+lh)-end;
   } else if(end>vb-(kb?bh+14:12)) d=vb-(kb?bh+14:12)-end;
-  if(end+d<lh+8&&!(tpos&&d>0)) d=lh+8-end; if(d&&!tgrip){ view.y+=d; paint(); }
+  if(end+d<lh+8&&!(tpos&&d>0)) d=lh+8-end; if(d&&!tgrip&&!roam){ view.y+=d; paint(); } stage.scrollTop=stage.scrollLeft=0;
+  if(!tgrip&&!roam){ // 옆으로도 쓰는 글자가 보이게 한다
+    const row=wrap({...o,text:ta.value.slice(0,ta.selectionEnd)}).at(-1).l; mctx.font=fontOf(o); const n=mctx.measureText(row).width, cx=view.x+(o.x+(o.al==='c'?(boxW(o)+n)/2:o.al==='r'?boxW(o):n))*s, m=Math.min(60,sr.width*.12);
+    const e=cx>sr.width-m?sr.width-m-cx:cx<m/2?Math.min(m*2,16+n*s)-cx:0; if(e){ view.x+=e; paint(); }
+  }
   const L=view.x+o.x*s, Y=view.y+o.y*s, w=boxW(o)*s; Object.assign(ta.style,{left:L+'px',top:Y+'px',height:h+'px'});
   Object.assign(tframe.style,{left:L-8+'px',top:Y-6+'px',width:w+16+'px',height:h+12+'px'});
   tframe.firstElementChild.style.left=(Math.max(L-8,0)+Math.min(L+w+8,sr.width-46))/2-L+8-20+'px'; // 옮기기 점: 화면에 보이는 글상자의 가운데 위
   if(tpos){ tbar.style.left=bx+'px'; tbar.style.top=by+'px'; }
   else if(kb){ tbar.style.left=(ar.width-tbar.offsetWidth)/2+'px'; tbar.style.top=oy+vb-tbar.offsetHeight+'px'; }
-  else { const up=oy+Y-bh-34; tbar.style.left=Math.max(8,Math.min(ox+sr.width-tbar.offsetWidth-8,ox+L-8))+'px'; tbar.style.top=(up>oy+4?up:Math.min(oy+vb-bh-8,oy+Y+h+14))+'px'; }
+  else { const up=Math.min(oy+Y-bh-34,oy+vb-bh-8); tbar.style.left=Math.max(8,Math.min(ox+sr.width-tbar.offsetWidth-8,ox+L-8))+'px'; tbar.style.top=(up>oy+4?up:Math.max(oy+4,Math.min(oy+vb-bh-8,oy+Y+h+14)))+'px'; }
 }
 function setText(k,v){ const o=typingAt&&typingAt.o; if(!o) return; if(v) o[k]=v; else delete o[k]; if(['b','ff','c','w'].includes(k)){ if(v) T.text[k]=v; else delete T.text[k]; saveT(); } if((k==='al'&&v||k==='bg'&&v)&&!o.bw&&!ta.value) o.bw=Math.min(boxW(o),420); drawTbar(); placeTyping(); if(k==='c'||k==='w') drawTools(); }
 function drawTbar(){
@@ -840,7 +866,7 @@ function drawTbar(){
   for(const [k,ic,n] of [['','i-al','왼쪽 정렬'],['c','i-ac','가운데 정렬'],['r','i-ar','오른쪽 정렬']]){ const e=b('',n,()=>setText('al',k),(o.al||'')===k); e.innerHTML=`<svg><use href="#${ic}"/></svg>`; } gap();
   b('날짜','오늘 날짜 넣기',()=>{ const d=new Date(); putText(`${d.getFullYear()}. ${d.getMonth()+1}. ${d.getDate()}. (${WD[d.getDay()]})`); }); b('시각','지금 시각 넣기',()=>{ const d=new Date(); putText(`${pad(d.getHours())}:${pad(d.getMinutes())}`); });
 }
-function putText(t){ ta.setRangeText(t,ta.selectionStart,ta.selectionEnd,'end'); placeTyping(); }
+function putText(t){ roam=false; ta.setRangeText(t,ta.selectionStart,ta.selectionEnd,'end'); placeTyping(); }
 const MARK=/^(☐ ?|☑ ?|• ?|\d+\. )/;
 function listLines(m){ // 고른 줄의 머리표를 넣거나, 이미 같은 머리표면 뺀다
   const v=ta.value, a=v.lastIndexOf('\n',ta.selectionStart-1)+1; let z=v.indexOf('\n',ta.selectionEnd); if(z<0) z=v.length;
@@ -852,14 +878,14 @@ ta.addEventListener('beforeinput',e=>{
   if(e.isComposing||!(e.inputType==='insertLineBreak'||e.inputType==='insertParagraph'||e.data==='\n')) return; const v=ta.value, s=ta.selectionStart, a=v.lastIndexOf('\n',s-1)+1, l=v.slice(a,s), m=l.match(MARK); if(!m||s!==ta.selectionEnd) return;
   e.preventDefault(); if(l===m[0]&&(v[s]===undefined||v[s]==='\n')) ta.setRangeText('',a,s,'end'); else putText('\n'+(/^\d/.test(m[0])?`${parseInt(m[0])+1}. `:m[0].replace('☑','☐'))); placeTyping();
 });
-ta.addEventListener('input',placeTyping); document.addEventListener('selectionchange',()=>{ if(typingAt&&document.activeElement===ta) placeTyping(); });
+ta.addEventListener('input',()=>{ roam=false; placeTyping(); }); document.addEventListener('selectionchange',()=>{ if(typingAt&&document.activeElement===ta) placeTyping(); });
 if(VV) for(const n of ['resize','scroll']) VV.addEventListener(n,()=>requestAnimationFrame(placeTyping));
 new ResizeObserver(()=>requestAnimationFrame(placeTyping)).observe(stage);
 // 도구 줄을 누르는 동안에는 입력을 끝내지 않는다
 for(const n of ['pointerdown','mousedown']) for(const q of [tbar,$('#opts')]) q.addEventListener(n,e=>{ if(typingAt&&!e.target.closest('input')){ keepAt=Date.now(); if(n==='mousedown') e.preventDefault(); } });
 ta.addEventListener('blur',()=>setTimeout(()=>{ if(!typingAt||document.activeElement===ta) return; if(Date.now()-keepAt<700&&!document.hidden) ta.focus({preventScroll:true}); else endTyping(); },0));
 stage.addEventListener('touchend',()=>{ if(typingAt&&document.activeElement!==ta) ta.focus({preventScroll:true}); }); // 사파리는 손을 뗄 때만 키보드를 띄워 준다
-ta.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!e.isComposing) endTyping(); const k=e.key.toLowerCase(); if((e.ctrlKey||e.metaKey)&&(k==='b'||k==='u')){ e.preventDefault(); const f=k; setText(f,typingAt.o[f]?0:1); } e.stopPropagation(); });
+ta.addEventListener('keydown',e=>{ if(!/^(Control|Meta|Shift|Alt)$/.test(e.key)) roam=false; if(e.key==='Escape'&&!e.isComposing) endTyping(); const k=e.key.toLowerCase(); if((e.ctrlKey||e.metaKey)&&(k==='b'||k==='u')){ e.preventDefault(); const f=k; setText(f,typingAt.o[f]?0:1); } e.stopPropagation(); });
 // 글자 메뉴 옮기기. 어디를 잡고 끌어도 움직이고, 손잡이를 두 번 누르면 자동 위치로 돌아간다
 tbar.addEventListener('pointerdown',e=>{ tgDone=0; if(!typingAt||e.button>0) return; const q=tbar.getBoundingClientRect(); tgrip={id:e.pointerId,x:e.clientX,y:e.clientY,dx:e.clientX-q.left,dy:e.clientY-q.top,on:false,knob:!!e.target.closest('.tg')}; });
 tbar.addEventListener('click',e=>{ if(Date.now()-tgDone<350){ e.stopPropagation(); e.preventDefault(); if(typingAt) ta.focus({preventScroll:true}); } },true); // 끌고 난 뒤에는 단추가 눌리지 않게
@@ -876,8 +902,9 @@ tframe.addEventListener('pointerdown',e=>{
   h.addEventListener('pointermove',mv); h.addEventListener('pointerup',end); h.addEventListener('pointercancel',end);
 });
 function endTyping(){
-  if(!typingAt) return; const {it,o}=typingAt, v=ta.value.replace(/\s+$/,''); typingAt=null; editing=null; ta.hidden=tbar.hidden=tframe.hidden=true; if(document.activeElement===ta) ta.blur();
-  if(viewWas){ view=viewWas; viewWas=null; }
+  if(!typingAt) return; const {it,o,roam:went,zoom}=typingAt, v=ta.value.replace(/\s+$/,''); typingAt=null; editing=null; ta.hidden=tbar.hidden=tframe.hidden=true; if(document.activeElement===ta) ta.blur();
+  tp=null; if(viewWas){ // 쓰면서 화면을 옮겼으면 그 자리에 두고, 아니면 쓰기 전 화면으로 돌아간다
+    if(!(went&&(zoom||view.s===viewWas.s))) view=viewWas; else { clamp(); if(oneSide()){ lastSide=sideOf(); view.x=lastSide?rightX():12; } } viewWas=null; }
   const n={...o,text:v}; if(it){ if(!v) commit(items.filter(i=>i!==it)); else if(JSON.stringify(n)!==JSON.stringify(it)) commit(items.map(i=>i===it?n:i)); } else if(v) commit(items.concat(n));
   flush();
   if(stage.clientWidth!==SW||stage.clientHeight!==SH) requestAnimationFrame(()=>resize(stage.clientWidth,stage.clientHeight)); paint();
