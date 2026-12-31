@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<!-- 이 줄이 외부 서버로의 전송을 브라우저 차원에서 막습니다. 지우지 마세요. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#24394a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="다이어리">
+<title>다이어리</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1.2-4.6L16.4 4.2a1.8 1.8 0 0 1 2.6 0l.8.8a1.8 1.8 0 0 1 0 2.6L8.6 18.8 4 20zM14.5 6.1l3.4 3.4"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24"><path d="M9 14l-2.5 2.500 2 2L11 16M9 14l7.500-9.500 4 4L11 16zM3.500 20.500h9"/></symbol>
+  <symbol id="i-erase" viewBox="0 0 24 24"><path d="M8.500 19.500L3.800 14.800a1.500 1.500 0 0 1 0-2.100l8.400-8.400a1.500 1.500 0 0 1 2.100 0l5.400 5.400a1.500 1.500 0 0 1 0 2.100l-7.700 7.700zM8 8.500l7.500 7.500M8.500 19.500H20"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3L9.500 5.500M12 3l2.500 2.500M12 21l-2.500-2.500M12 21l2.500-2.500M3 12l2.500-2.500M3 12l2.500 2.500M21 12l-2.500-2.500M21 12l-2.500 2.500"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11H9"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a5.500 5.500 0 0 0 0 11h5"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-finger" viewBox="0 0 24 24"><path d="M9 12V5.500a1.500 1.500 0 0 1 3 0V11l5 1.200a2 2 0 0 1 1.500 2.300L17.800 20H10l-4-5.500a1.400 1.400 0 0 1 2-1.900z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+
+<div id="app">
+  <header id="bar">
+    <div class="nav">
+      <button class="ib" id="prev" aria-label="이전 페이지"><svg><use href="#i-prev"/></svg></button>
+      <h1><button id="title" aria-haspopup="dialog" title="바로 이동">다이어리</button></h1>
+      <button class="ib" id="next" aria-label="다음 페이지"><svg><use href="#i-next"/></svg></button>
+      <button class="tb" id="today">오늘</button>
+      <span class="grow"></span>
+      <button class="tb solid" id="add"><svg><use href="#i-plus"/></svg>페이지 추가</button>
+      <button class="ib" id="more" aria-label="메뉴" aria-haspopup="true"><svg><use href="#i-more"/></svg></button>
+    </div>
+    <div class="tools" role="toolbar" aria-label="필기 도구">
+      <div class="set" id="toolset">
+        <button class="ib" data-tool="pen" aria-label="펜"><svg><use href="#i-pen"/></svg></button>
+        <button class="ib" data-tool="mark" aria-label="형광펜"><svg><use href="#i-mark"/></svg></button>
+        <button class="ib" data-tool="erase" aria-label="지우개"><svg><use href="#i-erase"/></svg></button>
+        <button class="ib" data-tool="text" aria-label="글자 입력"><svg><use href="#i-text"/></svg></button>
+        <button class="ib" data-tool="hand" aria-label="화면 이동"><svg><use href="#i-hand"/></svg></button>
+      </div>
+      <div class="set" id="opts"></div>
+      <span class="grow"></span>
+      <div class="set">
+        <button class="ib" id="undo" aria-label="되돌리기"><svg><use href="#i-undo"/></svg></button>
+        <button class="ib" id="redo" aria-label="다시 하기"><svg><use href="#i-redo"/></svg></button>
+        <button class="ib" id="finger" aria-label="손가락으로 쓰기" aria-pressed="false"><svg><use href="#i-finger"/></svg></button>
+        <button class="ib" id="fit" aria-label="화면 맞춤 바꾸기"><svg><use href="#i-fit"/></svg></button>
+      </div>
+    </div>
+  </header>
+
+  <main id="stage">
+    <canvas id="base"></canvas>
+    <canvas id="live"></canvas>
+    <canvas id="flip" hidden></canvas>
+    <textarea id="typing" hidden spellcheck="false" aria-label="글자 입력"></textarea>
+    <section id="empty" hidden>
+      <h2>아직 페이지가 없습니다</h2>
+      <p>한 묶음으로 시작하거나, 필요한 페이지만 골라 추가하세요.</p>
+      <button class="tb solid" id="starter"></button>
+      <button class="tb" id="empty-add">페이지 골라서 추가</button>
+    </section>
+  </main>
+
+  <nav id="tabs" aria-label="페이지 종류"></nav>
+
+  <aside id="panel" hidden aria-label="페이지 목록">
+    <div class="phead">
+      <h2 id="ptitle"></h2>
+      <button class="tb" id="pall" hidden>전체 선택</button>
+      <button class="tb" id="psel">선택</button>
+      <button class="tb" id="pclose">닫기</button>
+    </div>
+    <div id="plist"></div>
+    <div class="pfoot">
+      <button class="tb solid" id="padd"></button>
+      <button class="tb solid" id="pgo" hidden>이 페이지로 이동</button>
+      <button class="tb" id="pprint" hidden>인쇄</button>
+      <button class="tb" id="psend" hidden>다른 기기로 보내기</button>
+      <button class="tb danger" id="pdel" hidden></button>
+    </div>
+  </aside>
+</div>
+
+<div id="print" aria-hidden="true"></div><style id="page-size"></style>
+<div id="menu" hidden role="menu"></div>
+<div id="toast" role="status" hidden><span></span><button></button></div>
+
+<dialog id="dadd">
+  <form method="dialog">
+    <h2>페이지 추가</h2>
+    <div id="kinds" role="radiogroup" aria-label="페이지 종류"></div>
+    <div class="fields">
+      <label id="f-date"><span>날짜</span><input type="date" id="in-date"></label>
+      <label id="f-month"><span>달</span><span class="ym"><input type="number" id="in-my" min="1900" max="2200" inputmode="numeric">년 <select id="in-mm"></select></span></label>
+      <label id="f-title"><span>제목</span><input type="text" id="in-title" maxlength="60" placeholder="비워 두면 노트 종류로 표시"></label>
+      <label id="f-ws"><span>한 주의 시작</span><select id="in-ws"><option value="0">일요일</option><option value="1">월요일</option></select></label>
+      <label><span>장수</span><input type="number" id="in-count" min="1" max="366" value="1" inputmode="numeric"></label>
+    </div>
+    <p id="add-note"></p>
+    <div class="acts"><button type="button" class="tb" data-close>취소</button><button type="button" class="tb solid" id="do-add">추가</button></div>
+  </form>
+</dialog>
+
+<dialog id="dgo">
+  <h2>바로 이동</h2>
+  <label class="gl"><span>날짜</span><input type="date" id="go-date"></label>
+  <div class="gos"><button class="tb" data-go="year">연간<small></small></button><button class="tb" data-go="month">월간<small></small></button><button class="tb" data-go="week">주간<small></small></button><button class="tb" data-go="day">일간<small></small></button></div>
+  <div id="go-notes"><label class="gl"><span>노트</span><select id="go-note"></select></label><button class="tb solid" id="go-open">노트 열기</button></div>
+  <div class="acts"><button class="tb" data-close>닫기</button></div>
+</dialog>
+
+<dialog id="dask">
+  <h2 id="ask-t"></h2><p id="ask-p"></p>
+  <label id="ask-f" hidden><span></span><input type="text" maxlength="60"></label>
+  <div class="acts"><button class="tb" id="ask-no">취소</button><button class="tb solid" id="ask-yes"></button></div>
+</dialog>
+
+<dialog id="dstore">
+  <h2>백업과 기기 옮기기</h2>
+  <p>필기와 페이지는 이 기기의 브라우저 안에만 저장됩니다. 깃허브나 다른 서버로 보내지 않습니다.</p>
+  <dl><dt>페이지</dt><dd id="s-pages"></dd><dt>사용 용량</dt><dd id="s-size"></dd><dt>자동 삭제 방지</dt><dd id="s-persist"></dd><dt>마지막 백업</dt><dd id="s-last"></dd></dl>
+  <p>브라우저의 사이트 데이터를 지우거나 앱을 삭제하면 필기도 사라집니다. 가끔 백업 파일을 만들어 두세요.</p>
+  <p>다른 기기에서 쓰려면 여기서 만든 백업 파일을 그 기기로 옮긴 뒤 '백업 불러오기'로 여세요. 파일은 암호화되지 않으니 보관에 주의하세요.</p>
+  <div class="acts wrap"><button class="tb" id="b-import">백업 불러오기</button><button class="tb solid" id="b-export">백업 파일 만들기</button><button class="tb" data-close>닫기</button></div>
+  <input type="file" id="b-file" accept=".json,application/json" hidden>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>
