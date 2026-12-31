@@ -29,7 +29,8 @@ const DiarySync = (() => {
   const sansAt=m=>{ const o={...m}; delete o.at; delete o.updated; return stable(o); };
   function hash(s){ let a=0xdeadbeef,b=0x41c6ce57; for(let i=0;i<s.length;i++){ const c=s.charCodeAt(i); a=Math.imul(a^c,2654435761); b=Math.imul(b^c,1597334677); } a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909); b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909); return 4294967296*(2097151&b)+(a>>>0); }
   // 저장하거나 불러오는 사이 항목 순서가 달라져도 같은 획은 같은 지문이 되게 한다
-  const fp=i=>hash(i.t==='text'?JSON.stringify(['text',i.c,i.w,i.x,i.y,i.m,i.text]):JSON.stringify([i.t,i.c,i.w,i.p]));
+  const deco=i=>['b','u','s','al','ff','bg','bw'].filter(k=>i[k]).map(k=>[k,i[k]]); // 글자 꾸밈. 꾸미지 않은 글자의 지문은 예전과 같다
+  const fp=i=>hash(i.t==='text'?JSON.stringify(['text',i.c,i.w,i.x,i.y,i.m,i.text,...deco(i)]):JSON.stringify([i.t,i.c,i.w,i.p]));
   const limit=(p,ms)=>new Promise((ok,no)=>{ const t=setTimeout(()=>no(Object.assign(new Error('timeout'),{code:'unavailable'})),ms); p.then(v=>{ clearTimeout(t); ok(v); },e=>{ clearTimeout(t); no(e); }); });
   async function each(list,n,f){ let i=0, err=null; await Promise.all(Array.from({length:Math.min(n,list.length)},async()=>{ while(i<list.length&&!err){ const x=list[i++]; try{ await f(x); }catch(e){ err=err||e; } } })); if(err) throw err; }
 

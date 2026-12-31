@@ -35,6 +35,9 @@
   <symbol id="i-fold" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
   <symbol id="i-wide" viewBox="0 0 24 24"><path d="M4 4h16M6 15l6-6 6 6"/></symbol>
   <symbol id="i-show" viewBox="0 0 24 24"><path d="M4 4h16M6 10l6 6 6-6"/></symbol>
+  <symbol id="i-al" viewBox="0 0 24 24"><path d="M4 6h16M4 12h9M4 18h13"/></symbol>
+  <symbol id="i-ac" viewBox="0 0 24 24"><path d="M4 6h16M7.500 12h9M5.500 18h13"/></symbol>
+  <symbol id="i-ar" viewBox="0 0 24 24"><path d="M4 6h16M11 12h9M7 18h13"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
 </svg>
 
@@ -77,7 +80,8 @@
     <canvas id="base"></canvas>
     <canvas id="live"></canvas>
     <canvas id="flip" hidden></canvas>
-    <textarea id="typing" hidden spellcheck="false" aria-label="글자 입력"></textarea>
+    <textarea id="typing" hidden spellcheck="false" aria-label="글자 입력" autocapitalize="off"></textarea>
+    <div id="tframe" hidden><b data-h="m" title="끌어서 옮기기"></b><b data-h="w" title="끌어서 너비 바꾸기"></b></div>
     <section id="empty" hidden>
       <h2>아직 페이지가 없습니다</h2>
       <p>한 묶음으로 시작하거나, 필요한 페이지만 골라 추가하세요.</p>
@@ -89,6 +93,8 @@
   <button class="ib" id="show" hidden aria-label="메뉴와 탭 다시 보이기" title="메뉴와 탭 다시 보이기"><svg><use href="#i-show"/></svg></button>
 
   <div id="ring" hidden role="toolbar" aria-label="펜촉 둘레 도구"></div>
+
+  <div id="tbar" hidden role="toolbar" aria-label="글자 꾸미기"></div>
 
   <nav id="tabs" aria-label="페이지 종류"></nav>
 
@@ -135,6 +141,8 @@
 
 <dialog id="dgo">
   <h2>바로 이동</h2>
+  <label class="gl" id="go-f"><span>글자 찾기</span><input type="search" id="go-find" placeholder="자판으로 쓴 글자나 노트 제목" autocomplete="off"></label>
+  <div id="go-hits"></div>
   <label class="gl"><span>날짜</span><input type="date" id="go-date"></label>
   <div class="gos"><button class="tb" data-go="year">연간<small></small></button><button class="tb" data-go="month">월간<small></small></button><button class="tb" data-go="week">주간<small></small></button><button class="tb" data-go="day">일간<small></small></button></div>
   <div id="go-notes"><label class="gl"><span>노트</span><select id="go-note"></select></label><button class="tb solid" id="go-open">노트 열기</button></div>
