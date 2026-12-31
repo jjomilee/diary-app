@@ -99,10 +99,12 @@
       <button class="tb" id="psel">선택</button>
       <button class="tb" id="pclose">닫기</button>
     </div>
+    <p id="phint" hidden>페이지를 길게 눌러 끌면 원하는 자리로 옮길 수 있습니다.</p>
     <div id="plist"></div>
     <div class="pfoot">
       <button class="tb solid" id="padd"></button>
       <button class="tb solid" id="pgo" hidden>이 페이지로 이동</button>
+      <button class="tb" id="pmove" hidden>옮기기</button>
       <button class="tb" id="pprint" hidden>인쇄</button>
       <button class="tb" id="psend" hidden>다른 기기로 보내기</button>
       <button class="tb danger" id="pdel" hidden></button>
@@ -124,6 +126,7 @@
       <label id="f-title"><span>제목</span><input type="text" id="in-title" maxlength="60" placeholder="비워 두면 노트 종류로 표시"></label>
       <label id="f-ws"><span>한 주의 시작</span><select id="in-ws"><option value="0">일요일</option><option value="1">월요일</option></select></label>
       <label><span>장수</span><input type="number" id="in-count" min="1" max="366" value="1" inputmode="numeric"></label>
+      <label id="f-place"><span>넣을 자리</span><select id="in-place"><option value="auto">자동 (종류와 날짜 순서)</option><option value="here">지금 페이지 바로 뒤</option></select></label>
     </div>
     <p id="add-note"></p>
     <div class="acts"><button type="button" class="tb" data-close>취소</button><button type="button" class="tb solid" id="do-add">추가</button></div>

@@ -9,8 +9,8 @@
       필기가 없는 페이지는 앱을 열 때 upgrade()가 새 속지로 바꾸고, 필기가 있는 페이지는 쓰던 속지 그대로 둔다.
    5. 새 노트 속지는 PAPERS에 한 항목만 추가하면 '페이지 추가'에 자동으로 나온다. 기존 이름표(line, grid …)는 지우지 않는다.
    6. 나중에 서버 동기화를 붙일 때는 페이지의 id와 updated(마지막 수정 시각)를 기준으로 합친다. 삭제 기록은 아직 없으므로 그때 추가한다. */
-const VERSION = '6';
-const CHANGES = '쪽 번호가 생겼고, 연간부터 노트까지 이어서 넘길 수 있습니다. 도구 막대는 손잡이를 끌어 옮기고, 펜촉을 잠깐 대고 있으면 도구가 펼쳐집니다.';
+const VERSION = '7';
+const CHANGES = '페이지 순서를 마음대로 바꿀 수 있습니다. 색인 탭을 끌거나, 전체 탭에서 페이지를 길게 눌러 끌어 보세요.';
 const LAYOUT = 3; // 1: 첫 버전, 2: 종이 다이어리 형식, 3: 노트와 일간도 두 쪽 펼침
 const $ = s => document.querySelector(s);
 let W = 1000; const H = 1414; // W는 펼침면(연간, 월간, 주간)에서 2000
@@ -136,8 +136,22 @@ const uid = () => crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(
 /* ---------- 상태 ---------- */
 let pages = [], cur = null, items = [], undoS = [], redoS = [], dirty = false, timer = 0, saving = Promise.resolve();
 let view = {s:1,x:0,y:0}, hits = [], fitModes = pref.get('fits',{});
-const TABS = [['all','전체','#3d5366'],...GROUPS];
-const inGroup = t => t==='all' ? GROUPS.flatMap(g=>inGroup(g[0])) : pages.filter(p => p.type===t).sort((a,b) => t==='note' ? a.order-b.order : a.date<b.date?-1:a.date>b.date?1:a.created-b.created);
+const tabList = () => [['all','전체','#3d5366'],...GROUPS]; // GROUPS의 순서가 곧 책에서 종류가 놓이는 순서
+function sortGroups(o){ if(Array.isArray(o)) GROUPS.sort((a,b)=>(o.indexOf(a[0])+1||99)-(o.indexOf(b[0])+1||99)); }
+sortGroups(pref.get('groups',null));
+const natural = t => pages.filter(p => p.type===t).sort((a,b) => t==='note' ? a.order-b.order : a.date<b.date?-1:a.date>b.date?1:a.created-b.created);
+/* 책 순서. 보통은 종류 순서와 날짜 순서대로 놓이고, 사이에 끼워 넣은 페이지는 p.at={to:이웃 페이지 id, side:'a' 뒤 | 'b' 앞, n:나중에 넣을수록 큰 수}로
+   이웃에 붙어 다닌다. 그래서 새 주간을 추가하거나 종류 순서를 바꿔도 끼워 넣은 자리가 유지된다. */
+function sections(){
+  const ids=new Map(pages.map(p=>[p.id,p])), kids=new Map(), seen=new Set(), held=p=>p.at&&p.at.to!==p.id&&ids.has(p.at.to);
+  for(const p of pages) if(held(p)){ if(!kids.has(p.at.to)) kids.set(p.at.to,[]); kids.get(p.at.to).push(p); }
+  const walk=(p,out)=>{ if(seen.has(p)) return; seen.add(p); const k=(kids.get(p.id)||[]).sort((a,b)=>a.at.n-b.at.n); k.filter(q=>q.at.side==='b').forEach(q=>walk(q,out)); out.push(p); k.filter(q=>q.at.side!=='b').reverse().forEach(q=>walk(q,out)); };
+  const res=GROUPS.map(([t])=>{ const out=[]; natural(t).filter(p=>!held(p)).forEach(p=>walk(p,out)); return [t,out]; });
+  if(seen.size<pages.length) for(const [t,out] of res) natural(t).forEach(p=>walk(p,out)); // 서로 물린 페이지가 있어도 빠뜨리지 않는다
+  return res;
+}
+const book = () => sections().flatMap(s=>s[1]);
+const inGroup = t => t==='all' ? book() : t==='note' ? book().filter(p=>p.type==='note') : natural(t);
 
 const T = Object.assign({tool:'pen',finger:false,
   pen:{c:'#1c2733',w:3},mark:{c:'#ffe066',w:22},erase:{mode:'part',w:14},text:{c:'#1c2733',w:24}},pref.get('tools',{}));
@@ -518,16 +532,44 @@ async function goDate(type,date){
 // 달력의 날짜나 '오늘'을 누르면 일간, 없으면 그 주의 주간 페이지를 연다
 function goDay(date){ const p=find('day',date)||find('week',date); return p?openPage(p.id):goDate('day',date); }
 async function safely(f){ try{ await f(); }catch(e){ console.error(e); toast('작업을 마치지 못했습니다. 저장 공간을 확인한 뒤 다시 시도해 주세요.'); } }
+/* ---------- 페이지 순서 ---------- */
+const atMap=()=>new Map(pages.map(p=>[p.id,p.at?{...p.at}:null]));
+const setAt=(p,at)=>{ if(at) p.at=at; else delete p.at; };
+let atN=0; const stamp=()=>atN=Math.max(Date.now(),atN+1);
+// 옮기거나 지울 페이지에 붙어 있던 페이지들을 제자리에 남도록 옆 페이지에 다시 붙인다
+function detach(set){
+  const l=book(), ch=[], by=new Map(pages.map(p=>[p.id,p]));
+  const under=(q,c)=>{ for(let k=0,x=q;x&&x.at&&k<pages.length;k++){ if(x.at.to===c.id) return true; x=by.get(x.at.to); } return false; }; // c에 딸린 페이지에 c를 다시 붙이면 서로 물리므로 피한다
+  l.forEach((c,i)=>{ if(set.has(c.id)||!c.at||!set.has(c.at.to)) return; const ok=q=>!set.has(q.id)&&!under(q,c), prev=l.slice(0,i).reverse().find(ok), next=l.slice(i+1).find(ok); setAt(c,prev?{to:prev.id,side:'a',n:stamp()}:next?{to:next.id,side:'b',n:stamp()}:null); ch.push(c); });
+  return ch;
+}
+function arrange(ids,to,side){ // 메모리에서만 순서를 바꾼다
+  const l=book(), set=new Set(ids), mv=l.filter(p=>set.has(p.id)); if(!mv.length||set.has(to)) return false;
+  detach(set); let prev=to, sd=side; for(const p of mv){ setAt(p,{to:prev,side:sd,n:stamp()}); prev=p.id; sd='a'; }
+  const want=book().map(p=>p.id).join(); // 원래 자리로 돌아온 페이지는 다시 자동 정렬에 맡긴다
+  for(const p of mv){ const at=p.at; setAt(p,null); if(book().map(q=>q.id).join()!==want) setAt(p,at); }
+  return true;
+}
+async function saveAt(before){ const ch=pages.filter(p=>JSON.stringify(p.at||null)!==JSON.stringify(before.get(p.id)||null)); if(ch.length) await tx('readwrite',a=>{ ch.forEach(p=>a.put(p)); }); tell(); syncOrder(); }
+async function restoreAt(m){ const now=atMap(); pages.forEach(p=>{ if(m.has(p.id)) setAt(p,m.get(p.id)); }); await saveAt(now); }
+function syncOrder(){ nos=null; near.clear(); const w=book(), k=w.indexOf(cur); hasP=k>0; hasN=k>=0&&k<w.length-1; for(const q of [w[k-1],w[k+1]]) if(q&&k>=0){ const c=cur; getInk(q.id).then(x=>{ if(cur===c) near.set(q.id,x); }).catch(()=>{}); } paint(); }
+async function placePages(ids,to,side){
+  await flush(); const old=atMap(); if(!arrange(ids,to,side)) return; await saveAt(old); refreshPanel(true);
+  const t=pages.find(p=>p.id===to); toast(`${ids.length>1?ids.length+'장을':`'${titleOf(pages.find(p=>p.id===ids[0]))}'을(를)`} '${titleOf(t)}' ${side==='a'?'뒤로':'앞으로'} 옮겼습니다.`,'되돌리기',()=>safely(async()=>{ await restoreAt(old); refreshPanel(true); }));
+}
+function setGroups(o){ sortGroups(o); pref.set('groups',GROUPS.map(g=>g[0])); tell(); drawTabs(); syncOrder(); refreshPanel(true); }
+function moveGroup(t,n){ const o=GROUPS.map(g=>g[0]), i=o.indexOf(t), j=i+n; if(j<0||j>=o.length) return; [o[i],o[j]]=[o[j],o[i]]; setGroups(o); }
 async function removePages(ids){
   await flush(); const gone=[], set=new Set(ids), was=cur;
   for(const p of pages) if(set.has(p.id)) gone.push([p,await getInk(p.id)]);
-  let next=cur; if(cur&&set.has(cur.id)){ const l=inGroup(cur.type), i=l.indexOf(cur); next=l.slice(i+1).find(p=>!set.has(p.id))||l.slice(0,i).reverse().find(p=>!set.has(p.id))||pages.find(p=>!set.has(p.id))||null; }
-  await tx('readwrite',(a,b)=>{ ids.forEach(i=>{ a.delete(i); b.delete(i); }); });
+  const ats=atMap(), ch=detach(set);
+  let next=cur; if(cur&&set.has(cur.id)){ const l=inGroup('all'), i=l.indexOf(cur); next=l.slice(i+1).find(p=>!set.has(p.id))||l.slice(0,i).reverse().find(p=>!set.has(p.id))||pages.find(p=>!set.has(p.id))||null; }
+  await tx('readwrite',(a,b)=>{ ids.forEach(i=>{ a.delete(i); b.delete(i); }); ch.forEach(p=>a.put(p)); });
   pages=pages.filter(p=>!set.has(p.id)); tell();
   if(next!==was){ dirty=false; } await openPage(next&&next.id); refreshPanel();
   toast(`${gone.length}장을 삭제했습니다.`,'되돌리기',()=>safely(async()=>{
     await tx('readwrite',(a,b)=>gone.forEach(([p,i])=>{ a.put(p); b.put({id:p.id,items:i}); }));
-    pages.push(...gone.map(g=>g[0])); tell(); await openPage(was&&set.has(was.id)?was.id:cur?cur.id:gone[0][0].id); refreshPanel();
+    pages.push(...gone.map(g=>g[0])); await restoreAt(ats); await openPage(was&&set.has(was.id)?was.id:cur?cur.id:gone[0][0].id); refreshPanel();
   }),10000);
 }
 async function askRemove(ids){
@@ -762,31 +804,50 @@ $('#wide').onclick=()=>setWide(true); $('#show').onclick=()=>setWide(false);
 new ResizeObserver(()=>{ if(bar.float&&!gripping) placeTools(); }).observe(stage);
 
 /* ---------- 색인 탭과 페이지 목록 ---------- */
-let ptype='day', picking=null, io=null;
+let ptype='day', picking=null, placing=false, io=null;
+/* 색인 탭을 위아래로 끌어 종류 순서를 바꾼다 */
+let tabDrag=null, tabMoved=false;
+$('#tabs').addEventListener('pointerdown',e=>{ const b=e.target.closest('button'); tabMoved=false; if(!b||b.dataset.t==='all'||e.button>0) return; tabDrag=null; const y0=e.clientY, id=e.pointerId;
+  const mv=v=>{ if(v.pointerId!==id) return; if(!tabDrag){ if(Math.abs(v.clientY-y0)<10) return; tabDrag=b; b.classList.add('drag'); }
+    const others=[...$('#tabs').children].filter(x=>x!==b&&x.dataset.t!=='all'), next=others.find(x=>{ const r=x.getBoundingClientRect(); return v.clientY<r.top+r.height/2; }); if(b.nextElementSibling!==(next||null)) $('#tabs').insertBefore(b,next||null); };
+  const up=v=>{ if(v.pointerId!==id) return; removeEventListener('pointermove',mv); removeEventListener('pointerup',up); removeEventListener('pointercancel',up); if(!tabDrag) return; tabDrag=null; tabMoved=true; setTimeout(()=>tabMoved=false,80);
+    const o=[...$('#tabs').children].map(x=>x.dataset.t).filter(t=>t!=='all'); setGroups(v.type==='pointercancel'?GROUPS.map(g=>g[0]):o); if(v.type!=='pointercancel') toast(`순서를 바꿨습니다: ${GROUPS.map(g=>g[1]).join(', ')}`); };
+  addEventListener('pointermove',mv); addEventListener('pointerup',up); addEventListener('pointercancel',up); });
+/* 전체 탭에서 페이지를 길게 눌러 끌면 그 자리로 옮긴다. 짧게 밀면 평소처럼 목록이 움직인다 */
+let drag=null, dragDone=false;
+$('#plist').addEventListener('pointerdown',e=>{ const b=e.target.closest('.th'); dragDone=false; if(!b||ptype!=='all'||picking||e.button>0) return; const d={b,id:e.pointerId,x:e.clientX,y:e.clientY,on:false}; drag=d;
+  d.t=setTimeout(()=>{ if(drag!==d) return; d.on=true; b.classList.add('lift'); const g=el('div','ghost'), c=el('canvas'), s=b.querySelector('canvas'); c.width=s.width; c.height=s.height; if(s.width) c.getContext('2d').drawImage(s,0,0); c.style.width=s.clientWidth+'px'; g.append(c); document.body.append(g); d.g=g; dragTo(d.x,d.y); d.r=setInterval(()=>{ const q=$('#plist').getBoundingClientRect(), k=d.y<q.top+60?-14:d.y>q.bottom-60?14:0; if(k){ $('#plist').scrollTop+=k; dragTo(d.x,d.y); } },16); },e.pointerType==='mouse'?160:330); });
+function dragTo(x,y){ const d=drag; d.x=x; d.y=y; d.g.style.transform=`translate(${x+10}px,${y-40}px)`; const t=document.elementFromPoint(x,y)?.closest('#plist .th'); if(!t) return; document.querySelectorAll('.dropa,.dropb').forEach(q=>q.classList.remove('dropa','dropb')); d.to=null; if(t===d.b) return; const r=t.getBoundingClientRect(); d.side=x>r.left+r.width/2?'a':'b'; d.to=t._id; t.classList.add('drop'+d.side); }
+function endDrag(ok){ const d=drag; if(!d) return; drag=null; clearTimeout(d.t); clearInterval(d.r); if(!d.on) return; d.g.remove(); d.b.classList.remove('lift'); document.querySelectorAll('.dropa,.dropb').forEach(q=>q.classList.remove('dropa','dropb')); dragDone=true; setTimeout(()=>dragDone=false,80); if(ok&&d.to) safely(()=>placePages([d.b._id],d.to,d.side)); }
+addEventListener('pointermove',e=>{ const d=drag; if(!d||e.pointerId!==d.id) return; if(d.on) dragTo(e.clientX,e.clientY); else if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>8) endDrag(false); });
+addEventListener('pointerup',e=>{ if(drag&&e.pointerId===drag.id) endDrag(true); }); addEventListener('pointercancel',e=>{ if(drag&&e.pointerId===drag.id) endDrag(false); });
+$('#plist').addEventListener('touchmove',e=>{ if(drag&&drag.on&&e.cancelable) e.preventDefault(); },{passive:false});
 function drawTabs(){
-  $('#tabs').replaceChildren(...TABS.map(([t,n,c])=>{ const b=el('button','',n); b.style.setProperty('--c',c); b.setAttribute('aria-current',$('#panel').hidden?!!cur&&cur.type===t:ptype===t); b.onclick=()=>{ endTyping(); if(!$('#panel').hidden&&ptype===t) closePanel(); else openPanel(t); }; return b; }));
+  if(tabDrag) return;
+  $('#tabs').replaceChildren(...tabList().map(([t,n,c])=>{ const b=el('button','',n); b.dataset.t=t; b.style.setProperty('--c',c); b.setAttribute('aria-current',$('#panel').hidden?!!cur&&cur.type===t:ptype===t); b.onclick=()=>{ if(tabMoved){ tabMoved=false; return; } endTyping(); if(!$('#panel').hidden&&ptype===t) closePanel(); else openPanel(t); }; return b; }));
 }
 function layoutPanel(){ $('#panel').style.top=$('#stage').offsetTop+'px'; }
-async function openPanel(t){ hideMenu(); ptype=t; picking=null; $('#panel').hidden=false; layoutPanel(); drawTabs(); await flush(); drawPanel(); }
-function closePanel(){ if($('#panel').hidden) return; $('#panel').hidden=true; picking=null; io&&io.disconnect(); drawTabs(); }
-function refreshPanel(){ if(!$('#panel').hidden){ picking=null; drawPanel(); } }
+async function openPanel(t){ hideMenu(); endDrag(false); ptype=t; picking=null; placing=false; $('#panel').hidden=false; layoutPanel(); drawTabs(); await flush(); drawPanel(); }
+function closePanel(){ if($('#panel').hidden) return; endDrag(false); $('#panel').hidden=true; picking=null; placing=false; io&&io.disconnect(); drawTabs(); }
+function refreshPanel(keep){ if(!$('#panel').hidden){ const y=$('#plist').scrollTop; picking=null; placing=false; drawPanel(); if(keep) $('#plist').scrollTop=y; } }
 function drawPanel(){
-  const g=TABS.find(x=>x[0]===ptype), all=ptype==='all', l=inGroup(ptype), box=$('#plist'); $('#panel').classList.toggle('all',all); $('#panel').style.setProperty('--c',g[2]);
-  $('#ptitle').textContent=`${g[1]} ${l.length}장`; $('#padd').textContent=all?'페이지 추가':`${g[1]} 페이지 추가`; $('#psel').hidden=!l.length; $('#psel').textContent=picking?'선택 취소':'선택';
-  box.classList.toggle('sel',!!picking); box.replaceChildren(); io&&io.disconnect();
+  const g=tabList().find(x=>x[0]===ptype), all=ptype==='all', l=inGroup(ptype), box=$('#plist'); $('#panel').classList.toggle('all',all); $('#panel').style.setProperty('--c',g[2]);
+  $('#ptitle').textContent=`${g[1]} ${l.length}장`; $('#padd').textContent=all?'페이지 추가':`${g[1]} 페이지 추가`; $('#psel').hidden=!l.length; $('#psel').textContent=placing?'옮기기 취소':picking?'선택 취소':'선택'; if(placing) $('#ptitle').textContent='어느 페이지 뒤에 넣을까요?'; $('#phint').hidden=!all||!!picking||l.length<2;
+  box.classList.toggle('sel',!!picking&&!placing); box.classList.toggle('placing',placing); box.replaceChildren(); io&&io.disconnect();
   io=new IntersectionObserver(es=>es.forEach(async e=>{ if(!e.isIntersecting) return; io.unobserve(e.target); const c=e.target,p=c._p; try{ const its=await getInk(p.id); const q=spread(p)?.17:.24; c.width=widthOf(p)*q; c.height=H*q; drawPage(c.getContext('2d'),p,its,q); }catch{} }),{root:box,rootMargin:'200px'});
   if(!l.length) box.append(el('p','','아직 페이지가 없습니다. 아래 버튼으로 추가하세요.'));
   let mark=null;
+  const sec=new Map(all?sections():[]);
   for(const [t,name,color] of all?GROUPS:[g]){
-    const part=all?inGroup(t):l; if(!part.length) continue;
-    if(all){ const h=el('h3','sec',`${name} ${part.length}장`); h.style.setProperty('--c',color); box.append(h); if(picking){ const k=el('button','pickall'); k._ids=part.map(p=>p.id); k.setAttribute('data-name',name); k.onclick=()=>pickMany(k._ids); h.append(k); } }
+    const part=all?sec.get(t):l, own=natural(t); if(!part.length) continue;
+    if(all){ const h=el('h3','sec',`${name} ${own.length}장`); h.style.setProperty('--c',color); box.append(h); if(!picking){ const s=el('span','ord'), gi=GROUPS.findIndex(x=>x[0]===t); for(const [n,x,lb] of [[-1,'▲','앞으로'],[1,'▼','뒤로']]){ const k=el('button','',x); k.setAttribute('aria-label',`${name}을 ${lb} 옮기기`); k.title=`${name} 전체를 ${lb}`; k.disabled=gi+n<0||gi+n>=GROUPS.length; k.onclick=()=>moveGroup(t,n); s.append(k); } h.append(s); } if(picking&&!placing){ const k=el('button','pickall'); k._ids=own.map(p=>p.id); k.setAttribute('data-name',name); k.onclick=()=>pickMany(k._ids); h.append(k); } }
     let head='', grid=null;
     for(const p of part){
-      const h=t==='year'||t==='note'?'':t==='day'?p.date.slice(0,4)+'년 '+(+p.date.slice(5,7))+'월':p.date.slice(0,4)+'년';
+      const guest=p.type!==t, h=grid&&(guest||p.at)?head:t==='year'||t==='note'||guest?'':t==='day'?p.date.slice(0,4)+'년 '+(+p.date.slice(5,7))+'월':p.date.slice(0,4)+'년';
       if(!grid||h!==head){ head=h; if(h) box.append(el('h4','',h)); grid=el('div','grid'+(part.some(spread)?' wide':'')); box.append(grid); }
-      const b=el('button','th'), c=el('canvas'); c._p=p; c.style.aspectRatio=widthOf(p)+'/'+H; b.append(c,titleOf(p,true)); b.style.setProperty('--c',color); b.setAttribute('aria-current',p===cur); if(p===cur) mark=b;
+      const b=el('button','th'), c=el('canvas'); c._p=p; c.style.aspectRatio=widthOf(p)+'/'+H; b.append(c,titleOf(p,!guest)); b.style.setProperty('--c',colorOf(p.type)); if(guest) b.classList.add('guest'); b.setAttribute('aria-current',p===cur); if(p===cur) mark=b;
       b._id=p.id; if(picking) b.setAttribute('aria-pressed',picking.has(p.id));
-      b.onclick=()=>{ if(picking){ picking.has(p.id)?picking.delete(p.id):picking.add(p.id); b.setAttribute('aria-pressed',picking.has(p.id)); footer(); } else { closePanel(); openPage(p.id); } };
+      b.onclick=()=>{ if(dragDone){ dragDone=false; return; } if(placing){ if(!picking.has(p.id)) safely(()=>placePages([...picking],p.id,'a')); return; } if(picking){ picking.has(p.id)?picking.delete(p.id):picking.add(p.id); b.setAttribute('aria-pressed',picking.has(p.id)); footer(); } else { closePanel(); openPage(p.id); } };
       grid.append(b); io.observe(c);
     }
   }
@@ -795,7 +856,8 @@ function drawPanel(){
 // 모두 골라져 있으면 해제하고, 아니면 모두 고른다
 function pickMany(ids){ const on=ids.every(i=>picking.has(i)); ids.forEach(i=>on?picking.delete(i):picking.add(i)); document.querySelectorAll('#plist .th').forEach(b=>b.setAttribute('aria-pressed',picking.has(b._id))); footer(); }
 function footer(){
-  $('#padd').hidden=!!picking; $('#pdel').hidden=!picking; $('#pall').hidden=!picking; $('#pclose').hidden=!!picking; $('#pgo').hidden=!picking||picking.size!==1; $('#pprint').hidden=$('#psend').hidden=!picking||!picking.size; if(!picking) return;
+  $('.pfoot').hidden=placing; $('#pmove').hidden=!picking||!picking.size||pages.length<2;
+  $('#padd').hidden=!!picking; $('#pdel').hidden=!picking; $('#pall').hidden=!picking||placing; $('#pclose').hidden=!!picking; $('#pgo').hidden=!picking||picking.size!==1; $('#pprint').hidden=$('#psend').hidden=!picking||!picking.size; if(!picking) return;
   const l=inGroup(ptype), full=ids=>ids.every(i=>picking.has(i));
   $('#pdel').textContent=picking.size?`${picking.size}장 삭제`:'삭제할 페이지를 고르세요'; $('#pdel').disabled=!picking.size; $('#pall').textContent=full(l.map(p=>p.id))?'전체 해제':'전체 선택';
   document.querySelectorAll('.pickall').forEach(b=>{ b.textContent=`${b.dataset.name} ${full(b._ids)?'모두 해제':'모두 선택'}`; });
@@ -815,7 +877,8 @@ $('#go-date').oninput=goState;
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{ const v=$('#go-date').value; if(!v) return; $('#dgo').close(); goDate(b.dataset.go,normDate(b.dataset.go,parse(v),1)); });
 $('#go-open').onclick=()=>{ $('#dgo').close(); openPage($('#go-note').value); };
 $('#pall').onclick=()=>pickMany(inGroup(ptype).map(p=>p.id));
-$('#psel').onclick=()=>{ const y=$('#plist').scrollTop; picking=picking?null:new Set(); drawPanel(); $('#plist').scrollTop=y; };
+$('#pmove').onclick=()=>{ placing=true; ptype='all'; drawTabs(); drawPanel(); const m=document.querySelector('#plist .th[aria-pressed=true]'); if(m) m.scrollIntoView({block:'center'}); };
+$('#psel').onclick=()=>{ const y=$('#plist').scrollTop; picking=picking?null:new Set(); placing=false; drawPanel(); $('#plist').scrollTop=y; };
 $('#pclose').onclick=closePanel; $('#pdel').onclick=()=>askRemove([...picking]);
 $('#padd').onclick=()=>openAdd(ptype==='note'?'line':ptype==='all'?'day':ptype);
 
@@ -826,16 +889,17 @@ function openAdd(k){
   endTyping(); hideMenu(); const now=new Date(); const base=k==='dayplan'?'day':k; let d=cur&&cur.type!=='note'?parse(cur.date):now; if(cur&&cur.type===base) d=step(base,d,1); else if(base==='day') d=now; else if(k==='year') d=term0(d);
   $('#in-date').value=key(d); $('#in-my').value=d.getFullYear(); $('#in-mm').value=d.getMonth()+1; $('#in-title').value=''; $('#in-count').value=1;
   if(!$('#kinds').children.length) for(const [t,n] of KINDS){ const b=el('button'), c=el('canvas'); b.type='button'; const y=t==='dayplan'?'day':t, pg=t in PAPERS?make('note','',{paper:t}):make(y,y==='year'?key(term0(now)):normDate(y,now,1),t==='dayplan'?{style:'plan'}:{}); c.width=widthOf(pg)*.2; c.height=283; c.style.aspectRatio=widthOf(pg)+'/'+H; if(spread(pg)) b.className='wide'; drawPage(c.getContext('2d'),pg,[],.2); b.append(c,n); b.dataset.k=t; b.setAttribute('role','radio'); b.onclick=()=>setKind(t); $('#kinds').append(b); }
+  $('#f-place').hidden=!cur; if(cur) $('#in-place').options[1].textContent=`지금 페이지(${titleOf(cur)}) 바로 뒤`;
   setKind(k); $('#dadd').showModal();
 }
 function setKind(k){
   kind=k; document.querySelectorAll('#kinds button').forEach(b=>b.setAttribute('aria-checked',b.dataset.k===k));
 const note=k in PAPERS, day=k==='day'||k==='dayplan'; $('#f-date').hidden=!day&&k!=='week'; $('#f-month').hidden=k!=='month'&&k!=='year'; $('#f-month>span').textContent=k==='year'?'시작하는 달':'달'; $('#f-title').hidden=!note; $('#f-ws').hidden=k!=='month';
-  $('#in-ws').value=pref.get('ws.month',0); addNote();
+  $('#in-ws').value=pref.get('ws.month',0); $('#in-place').value=cur?pref.get('place.'+(note?'note':'date'),'auto'):'auto'; addNote();
 }
 function plan(){
   const n=Math.max(1,Math.min(366,Math.floor(+$('#in-count').value)||1));
-  if(kind in PAPERS){ const t=$('#in-title').value.trim(); let o=Math.max(0,...inGroup('note').map(p=>p.order)); return {list:Array.from({length:n},(_,i)=>make('note','',{paper:kind,title:t&&n>1?`${t} ${i+1}`:t,order:++o})),skip:0}; }
+  if(kind in PAPERS){ const t=$('#in-title').value.trim(); let o=Math.max(0,...natural('note').map(p=>p.order)); return {list:Array.from({length:n},(_,i)=>make('note','',{paper:kind,title:t&&n>1?`${t} ${i+1}`:t,order:++o})),skip:0}; }
   const ws=+$('#in-ws').value, plain=kind==='dayplan', t=plain?'day':kind; let d;
   if(t==='year'||t==='month') d=new Date(+$('#in-my').value,$('#in-mm').value-1,1); else d=$('#in-date').value?parse($('#in-date').value):null;
   if(!d||isNaN(d)||d.getFullYear()<1900||d.getFullYear()>2200) return null;
@@ -853,7 +917,7 @@ function addNote(){
 }
 $('.fields').addEventListener('input',addNote);
 $('#dadd form').addEventListener('submit',e=>{ e.preventDefault(); $('#do-add').click(); });
-$('#do-add').onclick=()=>safely(async()=>{ const r=plan(); if(!r||!r.list.length) return; if(kind==='month') pref.set('ws.month',+$('#in-ws').value); $('#dadd').close(); await addPages(r.list); closePanel(); await openPage(r.list[0].id); });
+$('#do-add').onclick=()=>safely(async()=>{ const r=plan(); if(!r||!r.list.length) return; if(kind==='month') pref.set('ws.month',+$('#in-ws').value); const here=cur&&$('#in-place').value==='here'; if(cur) pref.set('place.'+(kind in PAPERS?'note':'date'),here?'here':'auto'); $('#dadd').close(); if(here) r.list.forEach((p,i)=>p.at={to:i?r.list[i-1].id:cur.id,side:'a',n:stamp()}); await addPages(r.list); closePanel(); await openPage(r.list[0].id); });
 $('#add').onclick=()=>openAdd(cur?(cur.type==='note'?cur.paper:cur.style==='plan'?'dayplan':cur.type):'day'); $('#empty-add').onclick=()=>openAdd('day');
 const SY=new Date().getMonth()===11?new Date().getFullYear()+1:new Date().getFullYear();
 $('#starter').textContent=`${SY}년 다이어리로 시작하기`;
@@ -871,7 +935,7 @@ $('#more').onclick=e=>{
   e.stopPropagation(); if(!$('#menu').hidden) return hideMenu(); endTyping(); closePanel(); const m=$('#menu'); m.replaceChildren();
   const it=(n,f,c)=>{ const b=el('button',c,n); b.setAttribute('role','menuitem'); b.onclick=()=>{ hideMenu(); safely(f); }; m.append(b); };
   if(cur){
-    if(cur.type==='note'){ it('제목 바꾸기',rename); it('앞으로 옮기기',()=>move(-1)); it('뒤로 옮기기',()=>move(1)); }
+    if(cur.type==='note') it('제목 바꾸기',rename); it('한 장 앞으로 옮기기',()=>move(-1)); it('한 장 뒤로 옮기기',()=>move(1));
     it('인쇄하기',()=>printPages([cur.id])); it('PDF로 저장',()=>savePdf([cur.id])); it('이미지로 저장',savePng); it('다른 기기로 보내기',()=>sendPages([cur.id])); it('이 페이지 필기 모두 지우기',async()=>{ if(items.length&&await ask('이 페이지의 필기를 모두 지울까요?','페이지는 남습니다. 되돌리기 버튼으로 복구할 수 있습니다.','지우기')){ commit([]); paint(); } }); it('이 페이지 삭제',()=>askRemove([cur.id]),'bad'); m.append(el('hr'));
   }
   it('화면 넓게 쓰기',()=>setWide(true)); if(bar.float) it('도구 막대 위로 되돌리기',dockTools);
@@ -884,7 +948,7 @@ function ask(t,p,yes,val){
     let out=isT?null:false; $('#ask-yes').className='tb '+(yes==='삭제'||yes==='지우기'?'danger':'solid'); $('#ask-yes').onclick=()=>{ out=isT?i.value.trim():true; d.close(); }; i.onkeydown=e=>{ if(e.key==='Enter'&&!e.isComposing) $('#ask-yes').click(); }; $('#ask-no').onclick=()=>d.close(); d.onclose=()=>ok(out); d.showModal(); });
 }
 async function rename(){ const v=await ask('제목 바꾸기','','바꾸기',cur.title||''); if(v===null) return; cur.title=v; await tx('readwrite',a=>{ a.put(cur); }); tell(); $('#title').textContent=titleOf(cur); paint(); }
-async function move(n){ const l=inGroup('note'), i=l.indexOf(cur), o=l[i+n]; if(!o) return toast(n<0?'이미 맨 앞입니다.':'이미 맨 뒤입니다.'); l[i]=o; l[i+n]=cur; l.forEach((p,k)=>p.order=k+1); await flush(); await tx('readwrite',a=>{ l.forEach(p=>a.put(p)); }); tell(); { const w=inGroup('all'), k=w.indexOf(cur); hasP=k>0; hasN=k<w.length-1; } paint(); near.clear(); syncNav(); toast(`${l.length}장 중 ${i+n+1}번째로 옮겼습니다.`); }
+async function move(n){ const l=book(), o=l[l.indexOf(cur)+n]; if(!o) return toast(n<0?'이미 맨 앞입니다.':'이미 맨 뒤입니다.'); await placePages([cur.id],o.id,n<0?'b':'a'); }
 let tt=0;
 function toast(s,b,f,ms=5000){ const t=$('#toast'), k=t.querySelector('button'); t.querySelector('span').textContent=s; k.hidden=!b; k.textContent=b||''; k.onclick=()=>{ t.hidden=true; f&&f(); }; t.hidden=false; clearTimeout(tt); tt=setTimeout(()=>t.hidden=true,b?Math.max(ms,8000):ms); }
 
@@ -944,7 +1008,7 @@ async function openStore(){
 }
 $('#b-export').onclick=()=>safely(async()=>{
   const [ps,ks]=await Promise.all([tx('readonly',a=>a.getAll()),tx('readonly',(a,b)=>b.getAll())]);
-  const b=new Blob([JSON.stringify({app:'my-paper-diary',v:1,saved:new Date().toISOString(),pages:ps,ink:ks})],{type:'application/json'});
+  const b=new Blob([JSON.stringify({app:'my-paper-diary',v:1,saved:new Date().toISOString(),groups:GROUPS.map(g=>g[0]),pages:ps,ink:ks})],{type:'application/json'});
   if(await give(b,`다이어리백업_${key(new Date())}.json`)){ pref.set('backup',Date.now()); $('#s-last').textContent=new Date().toLocaleDateString('ko-KR'); }
 });
 $('#b-import').onclick=()=>$('#b-file').click();
@@ -957,7 +1021,7 @@ function cleanItem(i){
 function cleanPage(p){
   if(!p||typeof p.id!=='string'||!GROUPS.some(g=>g[0]===p.type)) return null;
   const note=p.type==='note'; if(note?!(Object.hasOwn(PAPERS,p.paper)):!/^\d{4}-\d\d-\d\d$/.test(p.date)) return null;
-  const o={id:p.id,type:p.type,date:note?'':p.date,ws:p.ws===1?1:0,created:+p.created||0,updated:+p.updated||0,order:+p.order||0}; if(p.v>=2) o.v=p.v; if(p.style==='plan') o.style='plan'; if(note){ o.paper=p.paper; o.title=String(p.title||'').slice(0,60); } return o;
+  const o={id:p.id,type:p.type,date:note?'':p.date,ws:p.ws===1?1:0,created:+p.created||0,updated:+p.updated||0,order:+p.order||0}; if(p.v>=2) o.v=p.v; if(p.style==='plan') o.style='plan'; if(p.at&&typeof p.at.to==='string') o.at={to:p.at.to,side:p.at.side==='b'?'b':'a',n:+p.at.n||0}; if(note){ o.paper=p.paper; o.title=String(p.title||'').slice(0,60); } return o;
 }
 $('#b-file').onchange=async e=>{
   const f=e.target.files[0]; e.target.value=''; if(!f) return; let d;
@@ -974,7 +1038,7 @@ $('#b-file').onchange=async e=>{
   }), over=add.filter(p=>have.has(p.id)).length;
   $('#dstore').close(); if(!add.length) return toast('불러올 새 페이지가 없습니다. 백업 내용이 이미 모두 들어 있습니다.');
   if(!await ask('백업을 불러올까요?',`${add.length}장을 가져옵니다.`+(over?` 그중 ${over}장은 백업 쪽이 최신이라 지금 내용을 바꿉니다.`:'')+' 나머지 페이지는 그대로 둡니다.','불러오기')) return;
-  safely(async()=>{ await flush(); await tx('readwrite',(a,b)=>{ drop.forEach(i=>{ a.delete(i); b.delete(i); }); add.forEach(p=>{ a.put(p); b.put({id:p.id,items:ink.get(p.id)||[]}); }); }); pages=await tx('readonly',a=>a.getAll()); tell(); dirty=false; await openPage(add.length===1?add[0].id:cur&&pages.some(p=>p.id===cur.id)?cur.id:add[0].id); toast(`${add.length}장을 불러왔습니다.`); });
+  safely(async()=>{ await flush(); if(!pref.get('groups',null)&&Array.isArray(d.groups)){ sortGroups(d.groups); pref.set('groups',GROUPS.map(g=>g[0])); } await tx('readwrite',(a,b)=>{ drop.forEach(i=>{ a.delete(i); b.delete(i); }); add.forEach(p=>{ a.put(p); b.put({id:p.id,items:ink.get(p.id)||[]}); }); }); pages=await tx('readonly',a=>a.getAll()); tell(); dirty=false; await openPage(add.length===1?add[0].id:cur&&pages.some(p=>p.id===cur.id)?cur.id:add[0].id); toast(`${add.length}장을 불러왔습니다.`); });
 };
 
 /* ---------- 업데이트 ---------- */

@@ -176,3 +176,19 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:16px 0;font-s
 #ring .ib{position:absolute;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;color:var(--onbar);touch-action:none}
 #ring .ib[aria-pressed=true]{background:var(--act)}
 #ring .ib.on{background:var(--onbar);color:var(--bar)}
+/* 순서 바꾸기 */
+#tabs button{touch-action:none}
+#tabs button.drag{width:58px;opacity:.9;outline:3px solid #fff;outline-offset:-3px}
+#phint{padding:0 14px 8px;font-size:14px;color:var(--soft)}
+#in-place{max-width:330px}
+.ord{display:flex;gap:4px}
+.ord button{width:38px;height:34px;border:1px solid var(--line);background:var(--paper);border-radius:8px;font-size:12px;padding:0;color:var(--ink)}
+.th{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.th.guest canvas{border-top:5px solid var(--c)}
+.th.lift{opacity:.3}
+.th.dropa::before,.th.dropb::before{content:"";position:absolute;top:0;bottom:18px;width:5px;border-radius:3px;background:var(--act)}
+.th.dropa::before{right:-8px}.th.dropb::before{left:-8px}
+.ghost{position:fixed;left:0;top:0;z-index:20;pointer-events:none;opacity:.88}
+.ghost canvas{display:block;background:#fff;border:2px solid var(--act)}
+.placing .th[aria-pressed=true]{opacity:.35}
+.placing .th:not([aria-pressed=true]) canvas{border-color:var(--act)}
