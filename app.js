@@ -10,8 +10,8 @@
    5. 새 노트 속지는 PAPERS에 한 항목만 추가하면 '페이지 추가'에 자동으로 나온다. 기존 이름표(line, grid …)는 지우지 않는다.
    6. 페이지를 지우는 코드를 새로 만들면 syncer().removed(ids)를 불러야 다른 기기에서도 지워진다. 페이지나 필기를 바꾼 뒤에는 tell()을 부른다.
    7. 페이지에 새 필드를 추가하면 cleanPage에도, 획에 추가하면 cleanItem과 sync.js의 fp에도 넣어야 다른 기기로 전해진다. */
-const VERSION = '12';
-const CHANGES = '글자 입력이 좋아졌습니다. 손가락으로 눌러 바로 쓰고, 크기, 굵기, 정렬, 체크 목록, 글자 찾기를 쓸 수 있습니다.';
+const VERSION = '13';
+const CHANGES = '글자 메뉴가 화면 폭에 맞게 여러 줄로 정리되어 한눈에 보입니다.';
 const LAYOUT = 3; // 1: 첫 버전, 2: 종이 다이어리 형식, 3: 노트와 일간도 두 쪽 펼침
 const $ = s => document.querySelector(s);
 let W = 1000; const H = 1414; // W는 펼침면(연간, 월간, 주간)에서 2000
@@ -808,30 +808,30 @@ function seenBottom(){ const r=rect(); return VV?Math.min(r.height,VV.offsetTop+
 function placeTyping(){
   if(!typingAt) return; const o=typingAt.o, s=view.s, ar=app.getBoundingClientRect(), sr=rect(), ox=sr.left-ar.left, oy=sr.top-ar.top;
   Object.assign(ta.style,{width:boxW(o)*s+'px',fontSize:o.w*s+'px',color:o.c,fontFamily:famOf(o),fontWeight:o.b?700:400,textAlign:o.al==='c'?'center':o.al==='r'?'right':'left',textDecoration:[o.u&&'underline',o.s&&'line-through'].filter(Boolean).join(' ')||'none',background:o.bg||'none',height:'0'});
-  const h=Math.max(ta.scrollHeight,o.w*LH*s), vb=seenBottom(), kb=vb<sr.height-60||ar.width<620;
+  const h=Math.max(ta.scrollHeight,o.w*LH*s), vb=seenBottom(), small=ar.width<620, kb=vb<sr.height-60||small;
+  tbar.classList.toggle('dock',kb); tbar.classList.toggle('small',small); tbar.style.left='0px'; tbar.style.width=small?ar.width+'px':Math.min(ar.width-16,660)+'px';
   // 쓰는 줄이 키보드나 도구 줄에 가려지면 종이를 위로 올린다
-  const caret=wrap({...o,text:ta.value.slice(0,ta.selectionEnd)}).length*o.w*LH*s, low=vb-(kb?62:12), y0=view.y+o.y*s; if(y0+caret>low){ view.y-=y0+caret-low; paint(); } else if(y0+caret<o.w*LH*s+8){ view.y+=o.w*LH*s+8-(y0+caret); paint(); }
+  const caret=wrap({...o,text:ta.value.slice(0,ta.selectionEnd)}).length*o.w*LH*s, low=vb-(kb?tbar.offsetHeight+14:12), y0=view.y+o.y*s; if(y0+caret>low){ view.y-=y0+caret-low; paint(); } else if(y0+caret<o.w*LH*s+8){ view.y+=o.w*LH*s+8-(y0+caret); paint(); }
   const L=view.x+o.x*s, Y=view.y+o.y*s, w=boxW(o)*s; Object.assign(ta.style,{left:L+'px',top:Y+'px',height:h+'px'});
   Object.assign(tframe.style,{left:L-8+'px',top:Y-6+'px',width:w+16+'px',height:h+12+'px'});
-  tbar.classList.toggle('dock',kb); tbar.style.maxWidth=ar.width-(kb?0:16)+'px';
-  if(kb){ tbar.style.left='0px'; tbar.style.top=oy+vb-tbar.offsetHeight+'px'; }
+  if(kb){ tbar.style.left=(ar.width-tbar.offsetWidth)/2+'px'; tbar.style.top=oy+vb-tbar.offsetHeight+'px'; }
   else { const bh=tbar.offsetHeight, up=oy+Y-bh-34; tbar.style.left=Math.max(8,Math.min(ox+sr.width-tbar.offsetWidth-8,ox+L-8))+'px'; tbar.style.top=(up>oy+4?up:Math.min(oy+vb-bh-8,oy+Y+h+14))+'px'; }
 }
 function setText(k,v){ const o=typingAt&&typingAt.o; if(!o) return; if(v) o[k]=v; else delete o[k]; if(['b','ff','c','w'].includes(k)){ if(v) T.text[k]=v; else delete T.text[k]; saveT(); } if((k==='al'&&v||k==='bg'&&v)&&!o.bw&&!ta.value) o.bw=Math.min(boxW(o),420); drawTbar(); placeTyping(); if(k==='c'||k==='w') drawTools(); }
 function drawTbar(){
-  const o=typingAt.o, x0=tbar.scrollLeft; tbar.replaceChildren();
-  const b=(txt,label,fn,on,cls)=>{ const e=el('button',cls||'',txt); e.type='button'; e.setAttribute('aria-label',label); e.title=label; if(on!==undefined) e.setAttribute('aria-pressed',!!on); e.onclick=()=>{ keepAt=Date.now(); fn(); if(typingAt) ta.focus({preventScroll:true}); }; tbar.append(e); return e; }, gap=()=>tbar.append(el('i'));
+  const o=typingAt.o; let grp; const gap=()=>tbar.append(grp=el('div')); tbar.replaceChildren(); gap(); // 묶음(div)마다 통째로 줄이 바뀐다
+  const b=(txt,label,fn,on,cls)=>{ const e=el('button',cls||'',txt); e.type='button'; e.setAttribute('aria-label',label); e.title=label; if(on!==undefined) e.setAttribute('aria-pressed',!!on); e.onclick=()=>{ keepAt=Date.now(); fn(); if(typingAt) ta.focus({preventScroll:true}); }; grp.append(e); return e; };
   const step=n=>{ const i=n>0?TSIZE.findIndex(z=>z>o.w):TSIZE.length-1-[...TSIZE].reverse().findIndex(z=>z<o.w); if(TSIZE[i]&&(n>0?TSIZE[i]>o.w:TSIZE[i]<o.w)) setText('w',TSIZE[i]); };
   b('완료','글자 입력 마치기',endTyping,undefined,'ok'); gap();
-  b('−','글자 작게',()=>step(-1)); tbar.append(el('span','',String(Math.round(o.w)))); b('+','글자 크게',()=>step(1)); gap();
+  b('−','글자 작게',()=>step(-1)); grp.append(el('span','',String(Math.round(o.w)))); b('+','글자 크게',()=>step(1)); gap();
   b('가','굵게',()=>setText('b',o.b?0:1),o.b,'fb'); b('가','밑줄',()=>setText('u',o.u?0:1),o.u,'fu'); b('가','취소선',()=>setText('s',o.s?0:1),o.s,'fs'); b(o.ff==='s'?'명조':'고딕','글꼴 바꾸기',()=>setText('ff',o.ff==='s'?'':'s')); gap();
-  OPT.text.c.concat('#7a4a9e').forEach((c,i)=>{ const e=b('',['검정','파랑','빨강','초록','보라'][i],()=>setText('c',c),o.c===c,'dot'); e.style.setProperty('--c',c); }); gap();
-  b('☐ 할 일','체크 목록',()=>listLines('☐ ')); b('• 목록','글머리표',()=>listLines('• ')); b('1. 번호','번호 목록',()=>listLines('1. ')); gap();
-  for(const [k,ic,n] of [['','i-al','왼쪽 정렬'],['c','i-ac','가운데 정렬'],['r','i-ar','오른쪽 정렬']]){ const e=b('',n,()=>setText('al',k),(o.al||'')===k); e.innerHTML=`<svg><use href="#${ic}"/></svg>`; } gap();
-  TBG.forEach((c,i)=>{ const e=b('',['배경 없음','노랑 배경','연두 배경','하늘 배경','분홍 배경','회색 배경'][i],()=>setText('bg',c),(o.bg||'')===c,'sq'+(c?'':' none')); e.style.setProperty('--c',c||'#fff'); }); gap();
-  b('오늘 날짜','오늘 날짜 넣기',()=>{ const d=new Date(); putText(`${d.getFullYear()}. ${d.getMonth()+1}. ${d.getDate()}. (${WD[d.getDay()]})`); }); b('시각','지금 시각 넣기',()=>{ const d=new Date(); putText(`${pad(d.getHours())}:${pad(d.getMinutes())}`); });
   b('복제','같은 글상자 하나 더',()=>{ const v={...o,text:ta.value}; endTyping(); if(!v.text.trim()) return; const n={...v,x:rd(Math.min(W-90,v.x+24)),y:rd(Math.min(H-40,v.y+wrap(v).length*v.w*LH+16))}; if(n.bw===undefined) n.m=W>1000&&n.x<1000?970:W-30; commit(items.concat(n)); type(n); });
-  b('삭제','이 글상자 지우기',()=>{ ta.value=''; endTyping(); },undefined,'bad'); tbar.scrollLeft=x0;
+  b('삭제','이 글상자 지우기',()=>{ ta.value=''; endTyping(); },undefined,'bad'); gap();
+  OPT.text.c.concat('#7a4a9e').forEach((c,i)=>{ const e=b('',['검정','파랑','빨강','초록','보라'][i],()=>setText('c',c),o.c===c,'dot'); e.style.setProperty('--c',c); }); gap();
+  TBG.forEach((c,i)=>{ const e=b('',['배경 없음','노랑 배경','연두 배경','하늘 배경','분홍 배경','회색 배경'][i],()=>setText('bg',c),(o.bg||'')===c,'sq'+(c?'':' none')); e.style.setProperty('--c',c||'#fff'); }); gap();
+  b('☐','체크 목록',()=>listLines('☐ ')).append(el('em','','할 일')); b('•','글머리표',()=>listLines('• ')).append(el('em','','목록')); b('1.','번호 목록',()=>listLines('1. ')).append(el('em','','번호')); gap();
+  for(const [k,ic,n] of [['','i-al','왼쪽 정렬'],['c','i-ac','가운데 정렬'],['r','i-ar','오른쪽 정렬']]){ const e=b('',n,()=>setText('al',k),(o.al||'')===k); e.innerHTML=`<svg><use href="#${ic}"/></svg>`; } gap();
+  b('날짜','오늘 날짜 넣기',()=>{ const d=new Date(); putText(`${d.getFullYear()}. ${d.getMonth()+1}. ${d.getDate()}. (${WD[d.getDay()]})`); }); b('시각','지금 시각 넣기',()=>{ const d=new Date(); putText(`${pad(d.getHours())}:${pad(d.getMinutes())}`); });
 }
 function putText(t){ ta.setRangeText(t,ta.selectionStart,ta.selectionEnd,'end'); placeTyping(); }
 const MARK=/^(☐ ?|☑ ?|• ?|\d+\. )/;

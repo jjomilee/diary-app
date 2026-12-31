@@ -200,13 +200,14 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:16px 0;font-s
 #tframe b[data-h=m]::after{left:12px;top:14px;width:18px;height:18px;border-radius:50%}
 #tframe b[data-h=w]{right:-26px;top:calc(50% - 20px);cursor:ew-resize}
 #tframe b[data-h=w]::after{left:7px;top:7px;width:11px;height:26px;border-radius:6px}
-#tbar{position:absolute;z-index:5;display:flex;align-items:center;gap:2px;background:var(--bar);color:var(--onbar);border-radius:12px;padding:4px;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
-#tbar::-webkit-scrollbar{display:none}
-#tbar.dock{border-radius:0;width:100%}
-#tbar button{border:0;background:none;color:inherit;height:40px;min-width:38px;padding:0 9px;border-radius:8px;font-size:15px;font-weight:600;white-space:nowrap;flex:none;display:grid;place-items:center;touch-action:pan-x}
+#tbar{position:absolute;z-index:5;display:flex;flex-wrap:wrap;gap:4px;background:var(--bar);color:var(--onbar);border-radius:12px;padding:6px;touch-action:manipulation}
+#tbar div{display:flex;align-items:center;flex:1 1 auto;justify-content:space-around;background:rgba(255,255,255,.07);border-radius:8px}
+#tbar em{font-style:normal;margin-left:5px}
+#tbar.small{border-radius:0;padding:4px;gap:3px}
+#tbar.small em{display:none}
+#tbar button{border:0;background:none;color:inherit;height:40px;min-width:38px;padding:0 9px;border-radius:8px;font-size:15px;font-weight:600;white-space:nowrap;flex:none;display:grid;place-items:center;grid-auto-flow:column;touch-action:manipulation}
 #tbar button[aria-pressed=true]{background:var(--onbar);color:var(--bar)}
 #tbar span{min-width:26px;text-align:center;font-size:15px;font-weight:600;flex:none}
-#tbar>i{width:1px;height:22px;background:rgba(255,255,255,.28);margin:0 4px;flex:none}
 #tbar .ok{background:var(--act);padding:0 14px}
 #tbar .bad{color:#ffb4a8}
 #tbar .fb{font-weight:900}#tbar .fu{text-decoration:underline}#tbar .fs{text-decoration:line-through}
@@ -220,4 +221,9 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:16px 0;font-s
 #go-hits{max-height:34vh;overflow-y:auto;margin-bottom:14px}
 #go-hits button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 4px;font-size:15px;font-weight:600}
 #go-hits small{display:block;font-size:14px;font-weight:400;color:var(--soft);margin-top:2px}
-#tbar:not(.dock){flex-wrap:wrap}
+#tbar.small button{min-width:30px;padding:0 5px;font-size:14px;height:38px}
+#tbar.small .ok{padding:0 9px}
+#tbar.small .dot,#tbar.small .sq{min-width:27px;padding:0}
+#tbar.small span{min-width:22px;font-size:14px}
+#tbar:not(.small) button:not(.ok){padding:0 6px;min-width:32px}
+#tbar:not(.small) .sq{min-width:29px;padding:0}
